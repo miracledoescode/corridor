@@ -265,8 +265,12 @@ func TestScopedSeriesEmptyPreventsFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	// temporarily clear the global scopedSeries
+	originalScopedSeries := scopedSeries
+	scopedSeries = []string{}
+	defer func() { scopedSeries = originalScopedSeries }()
+
 	a := newTestAdapter(t, srv.URL)
-	// scopedSeries is already empty by default
 
 	// FetchMarkets should return no error and no markets
 	markets, err := a.FetchMarkets(context.Background())

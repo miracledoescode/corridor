@@ -54,3 +54,34 @@ CREATE TABLE quotes (
     raw        JSONB
 );
 CREATE UNIQUE INDEX quotes_outcome_time_idx ON quotes (outcome_id, time DESC);
+
+CREATE TABLE market_matches (
+    id                BIGSERIAL PRIMARY KEY,
+    market_a          BIGINT NOT NULL REFERENCES markets(id),
+    market_b          BIGINT NOT NULL REFERENCES markets(id),
+    confidence        TEXT NOT NULL,
+    resolution_diff   TEXT,
+    matched_by        TEXT,
+    reviewed_by_human BOOLEAN NOT NULL DEFAULT false,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (market_a < market_b),
+    UNIQUE (market_a, market_b)
+);
+
+CREATE TABLE fx_rates (
+    time   TIMESTAMPTZ NOT NULL,
+    pair   TEXT NOT NULL,
+    rate   NUMERIC NOT NULL,
+    source TEXT NOT NULL
+);
+CREATE UNIQUE INDEX fx_rates_pair_source_time_idx ON fx_rates (pair, source, time DESC);
+
+CREATE TABLE alerts (
+    id            BIGSERIAL PRIMARY KEY,
+    kind          TEXT NOT NULL,
+    event_id      BIGINT REFERENCES events(id),
+    payload       JSONB NOT NULL,
+    net_edge      NUMERIC,
+    dispatched_at TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);

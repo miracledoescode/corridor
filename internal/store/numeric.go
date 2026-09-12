@@ -70,3 +70,25 @@ func canonicalKey(n pgtype.Numeric) string {
 	}
 	return i.String() + "e" + strconv.Itoa(int(exp))
 }
+
+// NumericToFloat converts a pgtype.Numeric to float64. Used for display
+// formatting only — never for price arithmetic (the never-float rule still
+// holds for calculations; this is output-only).
+func NumericToFloat(n pgtype.Numeric) (float64, bool) {
+	if !n.Valid || n.NaN || n.InfinityModifier != pgtype.Finite {
+		return 0, false
+	}
+	if n.Int == nil || n.Int.Sign() == 0 {
+		return 0, true
+	}
+	r := new(big.Rat).SetInt(n.Int)
+	if n.Exp < 0 {
+		denom := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(-n.Exp)), nil)
+		r.SetFrac(n.Int, denom)
+	} else if n.Exp > 0 {
+		mult := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(n.Exp)), nil)
+		r.SetInt(new(big.Int).Mul(n.Int, mult))
+	}
+	f, _ := r.Float64()
+	return f, true
+}

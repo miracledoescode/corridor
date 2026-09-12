@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,14 @@ type config struct {
 	kalshiBaseURL      string
 
 	userAgentContact string
+
+	// Phase 3: spread engine + Telegram alerts
+	spreadEvery time.Duration
+	notifyEvery time.Duration
+
+	telegramBotToken  string
+	telegramChannelID string
+	telegramProChatIDs []string
 }
 
 // loadConfig reads everything from the environment. No flags, no files:
@@ -49,6 +58,18 @@ func loadConfig() (config, error) {
 		// fails every request and ingests nothing.
 		kalshiBaseURL:    envDefault("KALSHI_BASE_URL", "https://external-api.kalshi.com/trade-api/v2"),
 		userAgentContact: envDefault("USER_AGENT_CONTACT", "miraclesayscode@gmail.com"),
+
+		// Phase 3: spread engine + Telegram alerts.
+		// WHY generous defaults: the spread engine is not time-critical at
+		// Phase 3 launch — checking every 30s is fast enough for arbs that
+		// typically persist for minutes. The notify loop checks for new
+		// alerts every 5s so Pro users see them promptly.
+		spreadEvery: envSeconds("SPREAD_POLL_INTERVAL_S", 30),
+		notifyEvery: envSeconds("NOTIFY_POLL_INTERVAL_S", 5),
+
+		telegramBotToken:   os.Getenv("TELEGRAM_BOT_TOKEN"),
+		telegramChannelID:  envDefault("TELEGRAM_CHANNEL_ID", ""),
+		telegramProChatIDs: envCSV("TELEGRAM_PRO_CHAT_IDS"),
 	}
 	if c.dbURL == "" {
 		return c, fmt.Errorf("DB_URL is required")
@@ -95,4 +116,22 @@ func envSeconds(key string, def int) time.Duration {
 		return time.Duration(def) * time.Second
 	}
 	return time.Duration(n) * time.Second
+}
+
+// envCSV parses a comma-separated env var into a string slice.
+// Empty values and whitespace are trimmed. An empty var returns nil.
+func envCSV(key string) []string {
+	v := os.Getenv(key)
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ",")
+	var out []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
