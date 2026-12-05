@@ -52,9 +52,10 @@ func loadConfig() (config, error) {
 		polymarketMetaEvery: envSeconds("POLYMARKET_POLL_INTERVAL_S", 60),
 		kalshiMetaEvery:     envSeconds("KALSHI_POLL_INTERVAL_S", 60),
 		quoteEvery:          envSeconds("QUOTE_POLL_INTERVAL_S", 10),
-		// WHY 10 min: results are not time-critical, and each sweep shares the
-		// venue's 1 req/s cap with the quote loop.
-		resolveEvery: envSeconds("RESOLUTION_POLL_INTERVAL_S", 600),
+		// WHY off by default (0): its first pass records ~1,450 results, a bulk
+		// UPDATE that needs approval (D19). Set e.g. 600 (10 min) to enable; each
+		// sweep shares the venue's 1 req/s cap with the quote loop.
+		resolveEvery: envSeconds("RESOLUTION_POLL_INTERVAL_S", 0),
 		// WHY 36500 (~100 years): quote history is never deleted (prime
 		// directive). The old 7-day default silently pruned the history the
 		// agent is scored from; a missing env value must never bring it back.

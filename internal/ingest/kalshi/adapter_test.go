@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -336,6 +337,9 @@ func TestFetchResolutions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.URL.Query().Get("status"); got != "settled" {
 			t.Errorf("status = %q, want settled", got)
+		}
+		if ts, _ := strconv.ParseInt(r.URL.Query().Get("min_close_ts"), 10, 64); time.Since(time.Unix(ts, 0)) < 6*24*time.Hour {
+			t.Errorf("min_close_ts = %q, want ~7 days ago", r.URL.Query().Get("min_close_ts"))
 		}
 		series = append(series, r.URL.Query().Get("series_ticker"))
 		w.Header().Set("Content-Type", "application/json")

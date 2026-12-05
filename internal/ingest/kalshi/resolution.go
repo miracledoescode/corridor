@@ -3,6 +3,7 @@ package kalshi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/miracledoescode/corridor/internal/ingest"
@@ -17,8 +18,13 @@ func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string)
 	for _, id := range venueMarketIDs {
 		want[id] = true
 	}
+	// WHY min_close_ts: a series' settled history grows forever and maxPages
+	// would silently truncate it. Only the last 7 days can be pending
+	// (PendingResolutionIDs), so ask only for those. Verified live: KXF1RACE
+	// 157 settled markets → 22 with the bound.
+	minClose := a.now().Add(-7 * 24 * time.Hour).Unix()
 	var out []ingest.Resolution
-	err := a.fetchPages(ctx, "settled", func(raw json.RawMessage, m kalshiMarket) {
+	err := a.fetchPages(ctx, fmt.Sprintf("status=settled&min_close_ts=%d", minClose), func(raw json.RawMessage, m kalshiMarket) {
 		if !want[m.Ticker] {
 			return
 		}

@@ -3,7 +3,6 @@ package polymarket
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"strconv"
 	"time"
@@ -25,7 +24,13 @@ func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string)
 		q := url.Values{"closed": {"true"}, "limit": {strconv.Itoa(len(batch))}, "id": batch}
 		var page []json.RawMessage
 		if err := a.client.GetJSON(ctx, a.gammaURL+"/markets?"+q.Encode(), &page); err != nil {
-			return nil, fmt.Errorf("gamma resolutions batch at %d: %w", start, err)
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			// WHY continue: one failed batch must not throw away the others'
+			// results; its markets stay pending and are retried next sweep.
+			a.log.Warn("gamma resolutions batch failed, continuing", "offset", start, "err", err)
+			continue
 		}
 		for _, raw := range page {
 			if r, ok := parseResolution(raw); ok {
