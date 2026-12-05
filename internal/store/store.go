@@ -228,6 +228,15 @@ func (s *Store) UpsertMarkets(ctx context.Context, venueSlug string, markets []i
 			return 0, fmt.Errorf("upsert outcomes batch: %w", err)
 		}
 	}
+	// Lifecycle: close this venue's markets that just passed close_time.
+	// Same transaction, so a failure retries with the rest of the cycle.
+	closed, err := qtx.CloseExpiredMarkets(ctx, venueID)
+	if err != nil {
+		return 0, fmt.Errorf("close expired markets: %w", err)
+	}
+	if closed > 0 {
+		s.log.Info("markets closed", "venue", venueSlug, "count", closed)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit markets: %w", err)
 	}

@@ -86,3 +86,31 @@ Entry format:
   and the once-a-day refresh.
 - Skipped (reviewer nits): rows-actually-written count in logs; jitter on the
   daily refresh. Add if the n_tup_upd check is ambiguous.
+
+## 2026-12-05 — claude-code — item 3: closed lifecycle
+- Partial (code done; backfill BLOCKED on approval). Each venue's metadata
+  write now closes that venue's markets whose close_time passed in the last
+  hour (CloseExpiredMarkets, same transaction as the upsert). A venue
+  re-sending a closed market with a future close_time reopens it.
+- Tests: TestMetadataPassClosesExpiredMarkets (per venue: future, expired 10m,
+  expired 2h, already closed, no close_time; venue isolation; idempotent
+  re-run; reopen). Adapter tests already prove both venues drop
+  closed/expired payloads, so adapters keep emitting "active" for what they
+  send. Full suite green with TEST_DB_URL on local postgres:16.
+- Prod read-only check 2026-12-05 08:59 UTC: expired-but-active = kalshi 421,
+  polymarket 42,585 (43,006). Within 1h: 2; within 7d: 1,488. DB 534 MB.
+- Backfill SQL written and dry-run locally (12,003 seeded rows → 0 left):
+  docs/sql/2026-12-05-close-expired-markets.sql. **STOP: Miracle approves and
+  runs it.** Then check `active` with close_time <= now() = 0.
+- Decisions:
+  - D15 Ongoing closer uses a 1-hour window so a deploy never runs the gated
+    backfill implicitly (Plan review: 7 days would have closed 1,488 backlog
+    rows). Ceiling: a >1h metadata outage leaves rows active → rerun the SQL.
+  - D16 No "absent from the open list" detection. WHY: Polymarket's sweep is
+    top-500 by volume (absence ≠ closed) and a failed Kalshi series would look
+    like mass absence. Early-closed markets get closed by item 4's
+    venue-reported status instead. **Miracle to confirm.**
+- Known cost: no close_time index and markets_status_idx is unselective until
+  the backfill runs, so the closer and ActiveMarketIDs scan the ~70 MB heap.
+  Gets cheap after the backfill. match/matcher/pair_llm.py filters status
+  only, so it sees expired rows until then.

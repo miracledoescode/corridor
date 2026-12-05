@@ -45,6 +45,24 @@ ON CONFLICT (market_id, venue_outcome_id) DO UPDATE SET
 -- WHY: same no-churn rule as markets.
 WHERE outcomes.label IS DISTINCT FROM EXCLUDED.label;
 
+-- name: CloseExpiredMarkets :execrows
+-- Marks this venue's recently-expired markets closed (handoff item 3).
+-- WHY in the metadata write: adapters only ever emit open markets, so
+-- nothing else would ever move a market out of 'active'. Only status changes,
+-- so raw's TOAST is reused (no churn).
+-- WHY the 1-hour window: older expired rows (43,006 on 2026-12-05) are a bulk
+-- UPDATE that needs approval (docs/sql/2026-12-05-close-expired-markets.sql);
+-- a deploy must never run it implicitly. Measured on prod: a 7-day window
+-- would have closed 1,488 backlog rows on the first pass, 1 hour closes 2.
+-- ponytail: markets that expire during a >1h metadata outage stay 'active';
+-- rerun that backfill SQL (idempotent) after such an outage.
+UPDATE markets
+SET status = 'closed'
+WHERE venue_id = $1
+  AND status = 'active'
+  AND close_time <= now()
+  AND close_time > now() - interval '1 hour';
+
 -- name: ActiveMarketIDs :many
 SELECT m.venue_market_id
 FROM markets m
