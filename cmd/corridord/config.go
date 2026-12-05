@@ -27,12 +27,16 @@ type config struct {
 
 	userAgentContact string
 
-	// Phase 3: spread engine + Telegram alerts
+	// Parked features (docs/PLAN.md): off unless explicitly enabled.
+	spreadEnabled   bool
+	telegramEnabled bool
+
+	// Spread engine + Telegram alerts (parked)
 	spreadEvery time.Duration
 	notifyEvery time.Duration
 
-	telegramBotToken  string
-	telegramChannelID string
+	telegramBotToken   string
+	telegramChannelID  string
 	telegramProChatIDs []string
 }
 
@@ -47,9 +51,12 @@ func loadConfig() (config, error) {
 		polymarketMetaEvery: envSeconds("POLYMARKET_POLL_INTERVAL_S", 60),
 		kalshiMetaEvery:     envSeconds("KALSHI_POLL_INTERVAL_S", 60),
 		quoteEvery:          envSeconds("QUOTE_POLL_INTERVAL_S", 10),
-		quoteRetentionDays:  envInt("QUOTE_RETENTION_DAYS", 7),
-		polymarketGammaURL:  envDefault("POLYMARKET_GAMMA_URL", "https://gamma-api.polymarket.com"),
-		polymarketClobURL:   envDefault("POLYMARKET_CLOB_URL", "https://clob.polymarket.com"),
+		// WHY 36500 (~100 years): quote history is never deleted (prime
+		// directive). The old 7-day default silently pruned the history the
+		// agent is scored from; a missing env value must never bring it back.
+		quoteRetentionDays: envInt("QUOTE_RETENTION_DAYS", 36500),
+		polymarketGammaURL: envDefault("POLYMARKET_GAMMA_URL", "https://gamma-api.polymarket.com"),
+		polymarketClobURL:  envDefault("POLYMARKET_CLOB_URL", "https://clob.polymarket.com"),
 		// WHY external-api and not api.elections: Kalshi's docs put
 		// keyless public market data on external-api.kalshi.com
 		// ("public endpoints that don't require API keys");
@@ -59,7 +66,13 @@ func loadConfig() (config, error) {
 		kalshiBaseURL:    envDefault("KALSHI_BASE_URL", "https://external-api.kalshi.com/trade-api/v2"),
 		userAgentContact: envDefault("USER_AGENT_CONTACT", "miraclesayscode@gmail.com"),
 
-		// Phase 3: spread engine + Telegram alerts.
+		// WHY off by default: spread + Telegram served the old arb-alert
+		// product and now scan stale, dropped-scope matches. They are parked, not
+		// deleted; turning them on must be a deliberate config change.
+		spreadEnabled:   envBool("SPREAD_ENABLED", false),
+		telegramEnabled: envBool("TELEGRAM_ENABLED", false),
+
+		// Spread engine + Telegram alerts (parked).
 		// WHY generous defaults: the spread engine is not time-critical at
 		// Phase 3 launch — checking every 30s is fast enough for arbs that
 		// typically persist for minutes. The notify loop checks for new
@@ -104,6 +117,16 @@ func envInt(key string, def int) int {
 		return def
 	}
 	return n
+}
+
+// envBool accepts true/false/1/0 (strconv.ParseBool); anything else,
+// including empty, falls back to def.
+func envBool(key string, def bool) bool {
+	b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(key)))
+	if err != nil {
+		return def
+	}
+	return b
 }
 
 func envSeconds(key string, def int) time.Duration {

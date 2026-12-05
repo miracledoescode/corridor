@@ -75,25 +75,25 @@ func main() {
 	}
 	sup := ingest.NewSupervisor(st, log, venues)
 
-	// Retention: prune quotes older than the cutoff so the table stays under
-	// the Supabase free-tier storage cap. WHY here and not a separate
-	// service: corridord is the modular monolith; a once-daily DELETE is a
-	// goroutine, not an ops dependency. WHY retain at all (vs keep forever):
-	// today Corridor is a comparison tool, not a tick archive. When deep
-	// odds history becomes the product (data API), revisit retention + a Pro
-	// storage tier.
+	// Retention: effectively off (default 36500 days). WHY kept as code:
+	// removing it is a separate, reviewed change; the default guarantees
+	// quote history is never pruned (prime directive). Solve storage with
+	// dedupe/compaction or a plan upgrade, never by deleting quotes.
 	go runRetention(ctx, st, cfg.quoteRetentionDays, log)
 
-	// Phase 3: spread engine. Runs in its own goroutine, completely isolated
-	// from ingestion (prime directive). A spread failure never affects quote
-	// capture.
-	go runSpread(ctx, st, st.TopBook, cfg.spreadEvery, log)
+	// Spread engine (parked, SPREAD_ENABLED). Isolated goroutine: a spread
+	// failure never affects quote capture.
+	if cfg.spreadEnabled {
+		go runSpread(ctx, st, st.TopBook, cfg.spreadEvery, log)
+		log.Info("spread engine enabled")
+	} else {
+		log.Info("spread engine disabled (SPREAD_ENABLED=false)")
+	}
 
-	// Phase 3: Telegram alert dispatch. Only starts if a bot token is configured.
-	// WHY optional: running corridord without a Telegram token is valid during
-	// development and Phase 1/2 operation.
+	// Telegram alert dispatch (parked). Needs TELEGRAM_ENABLED=true AND a
+	// bot token. WHY both: a leftover token in .env must not revive alerts.
 	bot := notify.NewBot(cfg.telegramBotToken, cfg.telegramChannelID, cfg.telegramProChatIDs, log)
-	if bot.Enabled() {
+	if cfg.telegramEnabled && bot.Enabled() {
 		dispatcher := notify.NewDispatcher(&storeAlertAdapter{st}, bot, log, cfg.notifyEvery)
 		go func() {
 			if err := dispatcher.Run(ctx); err != nil && ctx.Err() == nil {
@@ -102,7 +102,7 @@ func main() {
 		}()
 		log.Info("telegram notify enabled", "channel", cfg.telegramChannelID, "pro_chats", len(cfg.telegramProChatIDs))
 	} else {
-		log.Info("telegram notify disabled (no TELEGRAM_BOT_TOKEN)")
+		log.Info("telegram notify disabled", "telegram_enabled", cfg.telegramEnabled, "token_set", bot.Enabled())
 	}
 
 	srv := api.NewServer(":"+cfg.port, st, sup, log)
@@ -373,4 +373,3 @@ func (a *storeAlertAdapter) UndispatchedAlerts(ctx context.Context) ([]notify.Ra
 func (a *storeAlertAdapter) MarkAlertDispatched(ctx context.Context, id int64) error {
 	return a.st.MarkAlertDispatched(ctx, id)
 }
-
