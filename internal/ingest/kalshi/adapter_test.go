@@ -359,7 +359,22 @@ func TestFetchResolutions(t *testing.T) {
 	if len(series) != 2 {
 		t.Errorf("series swept = %v, want S1 and S2", series)
 	}
-	if len(rs) != 1 || rs[0].VenueMarketID != "KXF1RACE-QATA26-VER" || rs[0].VenueOutcomeID != "no" {
-		t.Errorf("got %+v, want only KXF1RACE-QATA26-VER resolved no", rs)
+	// Every settled ticker comes back once, pending or not: a market settled
+	// before its close_time is never pending yet (D17 early-settle fix).
+	got := map[string]string{}
+	for _, r := range rs {
+		if _, dup := got[r.VenueMarketID]; dup {
+			t.Errorf("duplicate resolution for %s", r.VenueMarketID)
+		}
+		got[r.VenueMarketID] = r.VenueOutcomeID
+	}
+	want := map[string]string{"KXF1RACE-QATA26-ANT": "yes", "KXF1RACE-QATA26-VER": "no", "KXBTCD-26DEC0419-T41099.99": "yes"}
+	if len(got) != len(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s = %q, want %q", id, got[id], w)
+		}
 	}
 }

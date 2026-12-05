@@ -71,13 +71,18 @@ func TestRecordResolutions(t *testing.T) {
 		{VenueMarketID: "rs-closed-1h", VenueOutcomeID: "no", ResolvedAt: at},
 		{VenueMarketID: "rs-closed-2h", VenueOutcomeID: "void", ResolvedAt: at}, // unknown outcome
 		{VenueMarketID: "rs-not-ours", VenueOutcomeID: "yes", ResolvedAt: at},   // not in DB
+		{VenueMarketID: "rs-open", VenueOutcomeID: "yes", ResolvedAt: at},       // settled early, never pending
 	}
 	n, err := st.RecordResolutions(ctx, "kalshi", batch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 {
-		t.Errorf("recorded %d, want 1 (only the known winner)", n)
+	if n != 2 {
+		t.Errorf("recorded %d, want 2 (the known winners, incl. the early settle)", n)
+	}
+	var earlyStatus string
+	if err := st.pool.QueryRow(ctx, `SELECT status FROM markets WHERE venue_market_id = 'rs-open'`).Scan(&earlyStatus); err != nil || earlyStatus != "closed" {
+		t.Errorf("early-settled market status = %q (err %v), want closed", earlyStatus, err)
 	}
 	var label, status string
 	var gotAt time.Time

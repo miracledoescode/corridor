@@ -93,8 +93,8 @@ ORDER BY m.id
 // Markets of this venue past close_time in the last 7 days with no recorded
 // result. WHY 7 days: quotes only go back to 2026-11-28, so older results
 // have nothing to score against yet; older ones are a gated backfill.
-// Known gap (D17): a market the venue closed early (before close_time) is
-// not pending until its close_time passes.
+// Early settles (D17): Kalshi's sweep returns every settled ticker, so those
+// get recorded anyway; Polymarket's still wait for close_time.
 func (q *Queries) PendingResolutionIDs(ctx context.Context, slug string) ([]string, error) {
 	rows, err := q.db.Query(ctx, pendingResolutionIDs, slug)
 	if err != nil {

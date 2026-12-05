@@ -13,11 +13,15 @@ import (
 // scoped series instead of per-ticker lookups: it costs the same few pages
 // however many tickers are pending, and stays inside the scopedSeries
 // allowlist (the guardrail that prevents an unscoped sweep).
-func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string) ([]ingest.Resolution, error) {
-	want := make(map[string]bool, len(venueMarketIDs))
-	for _, id := range venueMarketIDs {
-		want[id] = true
-	}
+//
+// WHY every settled ticker, not just the pending ids: Kalshi can settle a
+// market before its close_time, and such a market is never pending yet (it
+// stayed `active` and quoted for weeks, D17). Returning all of them costs no
+// extra request; RecordResolutions writes only unresolved markets we store.
+// ponytail: only runs while something Kalshi is pending (daily series make
+// that ~always true); make the sweep unconditional if that ever stops holding.
+func (a *Adapter) FetchResolutions(ctx context.Context, _ []string) ([]ingest.Resolution, error) {
+	seen := map[string]bool{}
 	// WHY min_close_ts: a series' settled history grows forever and maxPages
 	// would silently truncate it. Only the last 7 days can be pending
 	// (PendingResolutionIDs), so ask only for those. Verified live: KXF1RACE
@@ -25,12 +29,12 @@ func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string)
 	minClose := a.now().Add(-7 * 24 * time.Hour).Unix()
 	var out []ingest.Resolution
 	err := a.fetchPages(ctx, fmt.Sprintf("status=settled&min_close_ts=%d", minClose), func(raw json.RawMessage, m kalshiMarket) {
-		if !want[m.Ticker] {
-			return
+		if seen[m.Ticker] {
+			return // one result per ticker
 		}
 		if r, ok := parseResolution(raw); ok {
 			out = append(out, r)
-			delete(want, m.Ticker) // one result per ticker
+			seen[m.Ticker] = true
 		}
 	})
 	return out, err
