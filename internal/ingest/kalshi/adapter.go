@@ -52,7 +52,6 @@ var scopedSeries = []string{
 	"KXNBAPLAYOFF", // NBA playoff qualifier
 	"KXNBACOY",     // NBA coach of the year
 	"KXNFLPLAYOFF", // NFL playoff qualifier
-	"KXCLUBWC",     // Club World Cup
 	"KXEPLTOP4",    // EPL top 4
 
 	// Space / tech
