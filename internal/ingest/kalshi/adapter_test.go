@@ -324,3 +324,38 @@ func TestScopedSeriesOneFailureDoesNotBlockOthers(t *testing.T) {
 		t.Errorf("GOOD-SERIES call count = %d, want 1", callCount["GOOD-SERIES"])
 	}
 }
+
+// FetchResolutions sweeps status=settled per scoped series and returns only
+// the requested tickers.
+func TestFetchResolutions(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/markets_settled_2026-12-05.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var series []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("status"); got != "settled" {
+			t.Errorf("status = %q, want settled", got)
+		}
+		series = append(series, r.URL.Query().Get("series_ticker"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(fixture)
+	}))
+	defer srv.Close()
+
+	originalScoped := scopedSeries
+	scopedSeries = []string{"S1", "S2"}
+	defer func() { scopedSeries = originalScoped }()
+
+	a := newTestAdapter(t, srv.URL)
+	rs, err := a.FetchResolutions(context.Background(), []string{"KXF1RACE-QATA26-VER", "NOT-SETTLED"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series) != 2 {
+		t.Errorf("series swept = %v, want S1 and S2", series)
+	}
+	if len(rs) != 1 || rs[0].VenueMarketID != "KXF1RACE-QATA26-VER" || rs[0].VenueOutcomeID != "no" {
+		t.Errorf("got %+v, want only KXF1RACE-QATA26-VER resolved no", rs)
+	}
+}

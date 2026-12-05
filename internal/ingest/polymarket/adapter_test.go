@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -136,5 +138,45 @@ func TestFetchQuotes(t *testing.T) {
 	no := byOutcome["tok-no"]
 	if no.Bid != "0.40" || no.Ask != "" {
 		t.Errorf("empty ask side must be NULL: bid=%q ask=%q", no.Bid, no.Ask)
+	}
+}
+
+// FetchResolutions must ask Gamma for closed markets by id, in batches of at
+// most 50 with an explicit limit (no limit silently returns only 20).
+func TestFetchResolutions(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/markets_closed_2026-12-05.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		q := r.URL.Query()
+		if q.Get("closed") != "true" || q.Get("limit") != strconv.Itoa(len(q["id"])) || len(q["id"]) > 50 {
+			t.Errorf("bad query: closed=%q limit=%q ids=%d", q.Get("closed"), q.Get("limit"), len(q["id"]))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			w.Write(fixture) // the 4 real resolved markets
+			return
+		}
+		fmt.Fprint(w, `[]`)
+	}))
+	defer srv.Close()
+
+	ids := make([]string, 120)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i)
+	}
+	a := newTestAdapter(t, srv.URL, srv.URL)
+	rs, err := a.FetchResolutions(context.Background(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Errorf("requests = %d, want 3 (50+50+20)", calls)
+	}
+	if len(rs) != 4 {
+		t.Errorf("resolutions = %d, want 4", len(rs))
 	}
 }

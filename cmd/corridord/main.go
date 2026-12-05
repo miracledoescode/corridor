@@ -63,14 +63,16 @@ func main() {
 	ua := ingest.UserAgent(cfg.userAgentContact)
 	venues := []ingest.VenueSpec{
 		{
-			Adapter:    polymarket.New(cfg.polymarketGammaURL, cfg.polymarketClobURL, ua, log),
-			MetaEvery:  cfg.polymarketMetaEvery,
-			QuoteEvery: cfg.quoteEvery,
+			Adapter:      polymarket.New(cfg.polymarketGammaURL, cfg.polymarketClobURL, ua, log),
+			MetaEvery:    cfg.polymarketMetaEvery,
+			QuoteEvery:   cfg.quoteEvery,
+			ResolveEvery: cfg.resolveEvery,
 		},
 		{
-			Adapter:    kalshi.New(cfg.kalshiBaseURL, ua, log),
-			MetaEvery:  cfg.kalshiMetaEvery,
-			QuoteEvery: cfg.quoteEvery,
+			Adapter:      kalshi.New(cfg.kalshiBaseURL, ua, log),
+			MetaEvery:    cfg.kalshiMetaEvery,
+			QuoteEvery:   cfg.quoteEvery,
+			ResolveEvery: cfg.resolveEvery,
 		},
 	}
 	sup := ingest.NewSupervisor(st, log, venues)

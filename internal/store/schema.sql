@@ -32,6 +32,8 @@ CREATE TABLE markets (
     raw                 JSONB NOT NULL,
     first_seen          TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_seen           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_outcome_id BIGINT,      -- migration 004 (FK to outcomes there)
+    resolved_at         TIMESTAMPTZ, -- migration 004
     UNIQUE (venue_id, venue_market_id)
 );
 

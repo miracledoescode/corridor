@@ -18,6 +18,7 @@ type config struct {
 	polymarketMetaEvery time.Duration
 	kalshiMetaEvery     time.Duration
 	quoteEvery          time.Duration
+	resolveEvery        time.Duration
 
 	quoteRetentionDays int
 
@@ -51,6 +52,9 @@ func loadConfig() (config, error) {
 		polymarketMetaEvery: envSeconds("POLYMARKET_POLL_INTERVAL_S", 60),
 		kalshiMetaEvery:     envSeconds("KALSHI_POLL_INTERVAL_S", 60),
 		quoteEvery:          envSeconds("QUOTE_POLL_INTERVAL_S", 10),
+		// WHY 10 min: results are not time-critical, and each sweep shares the
+		// venue's 1 req/s cap with the quote loop.
+		resolveEvery: envSeconds("RESOLUTION_POLL_INTERVAL_S", 600),
 		// WHY 36500 (~100 years): quote history is never deleted (prime
 		// directive). The old 7-day default silently pruned the history the
 		// agent is scored from; a missing env value must never bring it back.

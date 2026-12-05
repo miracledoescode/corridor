@@ -15,6 +15,8 @@ type fakeAdapter struct {
 	fetchCalls atomic.Int64
 	panicUntil int64         // FetchMarkets panics while fetchCalls <= panicUntil
 	metaDelay  time.Duration // FetchMarkets blocks this long (simulates a slow metadata write)
+
+	resolveCalls atomic.Int64
 }
 
 func (f *fakeAdapter) FetchMarkets(ctx context.Context) ([]Market, error) {
@@ -36,18 +38,75 @@ func (f *fakeAdapter) FetchQuotes(ctx context.Context, ids []string) ([]Quote, e
 	return []Quote{{VenueMarketID: "m1", VenueOutcomeID: "o1", Time: time.Now()}}, nil
 }
 
+func (f *fakeAdapter) FetchResolutions(ctx context.Context, ids []string) ([]Resolution, error) {
+	f.resolveCalls.Add(1)
+	out := make([]Resolution, len(ids))
+	for i, id := range ids {
+		out[i] = Resolution{VenueMarketID: id, VenueOutcomeID: "o1", ResolvedAt: time.Now()}
+	}
+	return out, nil
+}
+
 func (f *fakeAdapter) Health(ctx context.Context) error { return nil }
 func (f *fakeAdapter) Slug() string                     { return f.slug }
 
 // memSink counts writes per venue.
 type memSink struct {
-	mu      sync.Mutex
-	markets map[string]int
-	quotes  map[string]int
+	mu       sync.Mutex
+	markets  map[string]int
+	quotes   map[string]int
+	pending  []string // PendingResolutionIDs result
+	resolved map[string]int
+}
+
+func (m *memSink) PendingResolutionIDs(ctx context.Context, slug string) ([]string, error) {
+	return m.pending, nil
+}
+
+func (m *memSink) RecordResolutions(ctx context.Context, slug string, rs []Resolution) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.resolved[slug] += len(rs)
+	return len(rs), nil
 }
 
 func newMemSink() *memSink {
-	return &memSink{markets: map[string]int{}, quotes: map[string]int{}}
+	return &memSink{markets: map[string]int{}, quotes: map[string]int{}, resolved: map[string]int{}}
+}
+
+// TestResolveLoop: the resolution loop records venue results for pending
+// markets, and makes no venue request when nothing is pending.
+func TestResolveLoop(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		pending   []string
+		wantCalls bool
+	}{
+		{"pending markets", []string{"m1", "m2"}, true},
+		{"nothing pending", nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sink := newMemSink()
+			sink.pending = tt.pending
+			a := &fakeAdapter{slug: "v"}
+			s := NewSupervisor(sink, slog.Default(), []VenueSpec{{
+				Adapter: a, MetaEvery: time.Hour, QuoteEvery: time.Hour, ResolveEvery: 10 * time.Millisecond,
+			}})
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+			defer cancel()
+			s.Run(ctx)
+
+			sink.mu.Lock()
+			got := sink.resolved["v"]
+			sink.mu.Unlock()
+			if calls := a.resolveCalls.Load(); (calls > 0) != tt.wantCalls {
+				t.Errorf("FetchResolutions calls = %d, want any: %v", calls, tt.wantCalls)
+			}
+			if tt.wantCalls && got < len(tt.pending) {
+				t.Errorf("recorded %d resolutions, want >= %d", got, len(tt.pending))
+			}
+		})
+	}
 }
 
 func (m *memSink) UpsertMarkets(ctx context.Context, slug string, ms []Market) (int, error) {

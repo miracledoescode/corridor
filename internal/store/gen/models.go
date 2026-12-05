@@ -44,6 +44,8 @@ type Market struct {
 	Raw                []byte
 	FirstSeen          pgtype.Timestamptz
 	LastSeen           pgtype.Timestamptz
+	ResolvedOutcomeID  pgtype.Int8
+	ResolvedAt         pgtype.Timestamptz
 }
 
 type MarketMatch struct {

@@ -1,11 +1,40 @@
 package polymarket
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/miracledoescode/corridor/internal/ingest"
 )
+
+// resolveBatchSize: ids per Gamma request. Verified: 50 ids with limit=50
+// returns all 50. Each request shares the venue's 1 req/s cap with /books.
+const resolveBatchSize = 50
+
+// FetchResolutions implements ingest.Resolver: looks up our markets by id
+// (closed=true is required, or Gamma returns []) and keeps only those with
+// a verified single winner.
+func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string) ([]ingest.Resolution, error) {
+	var out []ingest.Resolution
+	for start := 0; start < len(venueMarketIDs); start += resolveBatchSize {
+		batch := venueMarketIDs[min(start, len(venueMarketIDs)):min(start+resolveBatchSize, len(venueMarketIDs))]
+		q := url.Values{"closed": {"true"}, "limit": {strconv.Itoa(len(batch))}, "id": batch}
+		var page []json.RawMessage
+		if err := a.client.GetJSON(ctx, a.gammaURL+"/markets?"+q.Encode(), &page); err != nil {
+			return nil, fmt.Errorf("gamma resolutions batch at %d: %w", start, err)
+		}
+		for _, raw := range page {
+			if r, ok := parseResolution(raw); ok {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
 
 // gammaResolution is the subset of a closed Gamma market that says how it
 // resolved. Field meanings verified on real payloads (docs/resolution-fields.md).

@@ -55,6 +55,12 @@ type Resolution struct {
 	ResolvedAt     time.Time
 }
 
+// Resolver is implemented by adapters that can report final results for
+// markets we already hold. The supervisor runs it in its own loop.
+type Resolver interface {
+	FetchResolutions(ctx context.Context, venueMarketIDs []string) ([]Resolution, error)
+}
+
 // Adapter is the one-per-venue contract. Implementations must be safe for
 // concurrent use: the supervisor calls FetchMarkets and FetchQuotes from
 // the same venue goroutine, but Health may be called from the API.

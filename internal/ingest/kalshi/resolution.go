@@ -1,11 +1,34 @@
 package kalshi
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
 	"github.com/miracledoescode/corridor/internal/ingest"
 )
+
+// FetchResolutions implements ingest.Resolver. WHY a settled sweep per
+// scoped series instead of per-ticker lookups: it costs the same few pages
+// however many tickers are pending, and stays inside the scopedSeries
+// allowlist (the guardrail that prevents an unscoped sweep).
+func (a *Adapter) FetchResolutions(ctx context.Context, venueMarketIDs []string) ([]ingest.Resolution, error) {
+	want := make(map[string]bool, len(venueMarketIDs))
+	for _, id := range venueMarketIDs {
+		want[id] = true
+	}
+	var out []ingest.Resolution
+	err := a.fetchPages(ctx, "settled", func(raw json.RawMessage, m kalshiMarket) {
+		if !want[m.Ticker] {
+			return
+		}
+		if r, ok := parseResolution(raw); ok {
+			out = append(out, r)
+			delete(want, m.Ticker) // one result per ticker
+		}
+	})
+	return out, err
+}
 
 type kalshiResolution struct {
 	Ticker       string `json:"ticker"`
