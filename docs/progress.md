@@ -209,3 +209,27 @@ After deploy: `n_tup_upd` on markets stays flat over 5 min (item 2).
 Still gated: resolution backfill for markets closed >7 days ago (~41.5k).
 Local leftovers you can delete: the `corridor-testdb` container (recipe to
 recreate it is in RUNBOOK.md).
+## 2026-12-05 — claude-code — session 2: approvals applied (Miracle present)
+Miracle approved in chat: container rebuild, item 3 backfill, migration 004 +
+merge + resolution loop on, Kalshi early-settle fix, quotes REINDEX
+CONCURRENTLY. Confirmed D13 and D16. Older-than-7-days resolution backfill:
+not today.
+- Merged `phase1-resolutions` into development (74056a3).
+- D20 Kalshi early settles (replaces D17's known gap for Kalshi): the settled
+  sweep returns every settled ticker in the 7-day window, not only pending
+  ids; RecordResolutions writes only unresolved markets we store (08418f7,
+  tests in kalshi adapter + store). Polymarket early settles still wait.
+- Prod, ~09:38–09:47 UTC: migration 004 applied by hand on :5432 with
+  goose_db_version row 4 (boot then said "no migrations to run, version 4");
+  container rebuilt with RESOLUTION_POLL_INTERVAL_S=600 (added to .env);
+  backfill closed 43,007 markets (check = 0); REINDEX CONCURRENTLY
+  quotes_outcome_time_idx 46 MB → 3 MB, DB 552 → 509 MB (still over 500).
+- Resolutions recorded: polymarket 1,428, kalshi 22.
+- INCIDENT (my fault): my prod read-only checks began with a plain
+  `SET default_transaction_read_only = on`. Supavisor reused those server
+  connections for corridord, so its writes failed as read-only from ~09:00 to
+  ~09:46 UTC (hour 08 = 3,730 quotes, 09:00–09:42 ≈ 0). Fixed by running
+  `SET ... = off` through both ports until every SHOW read off; 0 errors
+  since, quote loops polling normally. Rule added to RUNBOOK.md.
+- Noticed, not investigated: no quotes at all 01:00–06:59 UTC today, before
+  this session started (PC asleep? old container?).

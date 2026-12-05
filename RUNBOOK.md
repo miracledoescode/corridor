@@ -52,6 +52,20 @@ When the DB nears its size limit, fix it with dedupe, compaction of churned
 tables (e.g. `markets` TOAST), or a plan upgrade, each proposed and approved
 first. Never DELETE quotes, markets, matches or events to make room.
 
+### Read-only checks on prod: never a plain `SET`
+Both Supabase ports go through Supavisor, which hands the same server
+connection to the next client. A session-level `SET` (e.g.
+`SET default_transaction_read_only = on`) stays on that connection after
+psql exits, and corridord then gets it: every write fails with
+`cannot execute INSERT in a read-only transaction` (happened 2026-12-05,
+~45 min of lost quotes). Use a transaction-scoped form instead:
+
+    BEGIN READ ONLY; SELECT ...; COMMIT;
+
+or `SET LOCAL ...` inside BEGIN/COMMIT. If it happens again: run
+`SET default_transaction_read_only = off;` ~15 times through each port
+until `SHOW default_transaction_read_only` reads `off` every time.
+
 ### Quotes are price CHANGES, not fixed-interval samples (Phase 1.5)
 The quote write path dedups: a row is stored only when an outcome's
 **bid/ask/last** differ from its last stored quote (volume/liquidity do NOT
