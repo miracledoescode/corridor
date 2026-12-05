@@ -410,6 +410,32 @@ func (s *Store) ActiveMarketIDs(ctx context.Context, venueSlug string) ([]string
 	return s.q.ActiveMarketIDs(ctx, venueSlug)
 }
 
+// PendingResolutionIDs implements ingest.Sink.
+func (s *Store) PendingResolutionIDs(ctx context.Context, venueSlug string) ([]string, error) {
+	return s.q.PendingResolutionIDs(ctx, venueSlug)
+}
+
+// RecordResolutions implements ingest.Sink: one UPDATE for the whole batch,
+// returning how many markets got a result. Results for markets we don't
+// hold, or winners that aren't one of our outcomes, are silently skipped.
+func (s *Store) RecordResolutions(ctx context.Context, venueSlug string, rs []ingest.Resolution) (int, error) {
+	if len(rs) == 0 {
+		return 0, nil
+	}
+	venueID, err := s.venueID(ctx, venueSlug)
+	if err != nil {
+		return 0, err
+	}
+	p := gen.RecordResolutionsParams{VenueID: venueID}
+	for _, r := range rs {
+		p.VenueMarketIds = append(p.VenueMarketIds, r.VenueMarketID)
+		p.VenueOutcomeIds = append(p.VenueOutcomeIds, r.VenueOutcomeID)
+		p.ResolvedAts = append(p.ResolvedAts, pgtype.Timestamptz{Time: r.ResolvedAt, Valid: true})
+	}
+	n, err := s.q.RecordResolutions(ctx, p)
+	return int(n), err
+}
+
 // DeleteQuotesOlderThan removes quote rows older than days and returns how
 // many were deleted. Used by the retention job to keep the quotes table
 // within the Supabase free-tier storage cap.

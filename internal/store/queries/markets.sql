@@ -26,10 +26,12 @@ ON CONFLICT (venue_id, venue_market_id) DO UPDATE SET
 -- commit). last_seen therefore means "last rewrite": up to ~24h old for a
 -- market still in the sweep, so never use it to detect absence.
 -- Resolution fields must NOT be written through this upsert: it would skip them.
-WHERE (markets.title, markets.resolution_criteria, markets.close_time, markets.status)
+-- A resolved market is final: it is never rewritten or reopened.
+WHERE markets.resolved_at IS NULL
+  AND ((markets.title, markets.resolution_criteria, markets.close_time, markets.status)
           IS DISTINCT FROM
-      (EXCLUDED.title, EXCLUDED.resolution_criteria, EXCLUDED.close_time, EXCLUDED.status)
-   OR markets.last_seen < now() - interval '24 hours';
+       (EXCLUDED.title, EXCLUDED.resolution_criteria, EXCLUDED.close_time, EXCLUDED.status)
+       OR markets.last_seen < now() - interval '24 hours');
 
 -- name: UpsertOutcomeBatch :batchexec
 -- Resolves market_id inline from (venue_id, venue_market_id) so outcomes need
@@ -62,6 +64,39 @@ WHERE venue_id = $1
   AND status = 'active'
   AND close_time <= now()
   AND close_time > now() - interval '1 hour';
+
+-- name: PendingResolutionIDs :many
+-- Markets of this venue past close_time in the last 7 days with no recorded
+-- result. WHY 7 days: quotes only go back to 2026-11-28, so older results
+-- have nothing to score against yet; older ones are a gated backfill.
+-- Known gap (D17): a market the venue closed early (before close_time) is
+-- not pending until its close_time passes.
+SELECT m.venue_market_id
+FROM markets m
+JOIN venues v ON v.id = m.venue_id
+WHERE v.slug = $1
+  AND m.resolved_at IS NULL
+  AND m.close_time <= now()
+  AND m.close_time > now() - interval '7 days'
+ORDER BY m.id;
+
+-- name: RecordResolutions :execrows
+-- One statement for the whole batch (parallel arrays). WHY the join to
+-- outcomes instead of a subquery: a winner we don't know as an outcome must
+-- record nothing, not "resolved with no winner". Idempotent: rows that
+-- already have resolved_at are left alone.
+UPDATE markets m
+SET resolved_outcome_id = o.id,
+    resolved_at         = r.resolved_at,
+    status              = 'closed'
+FROM (SELECT unnest(sqlc.arg(venue_market_ids)::text[])         AS venue_market_id,
+             unnest(sqlc.arg(venue_outcome_ids)::text[])        AS venue_outcome_id,
+             unnest(sqlc.arg(resolved_ats)::timestamptz[])      AS resolved_at) r
+JOIN outcomes o ON o.venue_outcome_id = r.venue_outcome_id
+WHERE m.venue_id = sqlc.arg(venue_id)
+  AND m.venue_market_id = r.venue_market_id
+  AND o.market_id = m.id
+  AND m.resolved_at IS NULL;
 
 -- name: ActiveMarketIDs :many
 SELECT m.venue_market_id

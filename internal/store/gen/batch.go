@@ -27,10 +27,11 @@ ON CONFLICT (venue_id, venue_market_id) DO UPDATE SET
     status              = EXCLUDED.status,
     raw                 = EXCLUDED.raw,
     last_seen           = now()
-WHERE (markets.title, markets.resolution_criteria, markets.close_time, markets.status)
+WHERE markets.resolved_at IS NULL
+  AND ((markets.title, markets.resolution_criteria, markets.close_time, markets.status)
           IS DISTINCT FROM
-      (EXCLUDED.title, EXCLUDED.resolution_criteria, EXCLUDED.close_time, EXCLUDED.status)
-   OR markets.last_seen < now() - interval '24 hours'
+       (EXCLUDED.title, EXCLUDED.resolution_criteria, EXCLUDED.close_time, EXCLUDED.status)
+       OR markets.last_seen < now() - interval '24 hours')
 `
 
 type UpsertMarketBatchBatchResults struct {
@@ -64,6 +65,7 @@ type UpsertMarketBatchParams struct {
 // commit). last_seen therefore means "last rewrite": up to ~24h old for a
 // market still in the sweep, so never use it to detect absence.
 // Resolution fields must NOT be written through this upsert: it would skip them.
+// A resolved market is final: it is never rewritten or reopened.
 func (q *Queries) UpsertMarketBatch(ctx context.Context, arg []UpsertMarketBatchParams) *UpsertMarketBatchBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 )
 
 // Regression test for the day-one Kalshi outage: the default base URL
@@ -64,6 +65,22 @@ func TestEnvOverridesKalshiHost(t *testing.T) {
 	}
 	if cfg.kalshiBaseURL != "http://localhost:9101/kalshi" {
 		t.Errorf("override not honored: %q", cfg.kalshiBaseURL)
+	}
+}
+
+// The resolution loop stays off until enabled: its first pass is a bulk
+// UPDATE that needs approval (D19).
+func TestResolutionLoopOffByDefault(t *testing.T) {
+	t.Setenv("DB_URL", "postgres://example/corridor")
+	for env, want := range map[string]time.Duration{"": 0, "0": 0, "-5": 0, "600": 600 * time.Second} {
+		t.Setenv("RESOLUTION_POLL_INTERVAL_S", env)
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.resolveEvery != want {
+			t.Errorf("RESOLUTION_POLL_INTERVAL_S=%q → %v, want %v", env, cfg.resolveEvery, want)
+		}
 	}
 }
 

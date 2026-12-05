@@ -7,6 +7,8 @@ package gen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activeMarketIDs = `-- name: ActiveMarketIDs :many
@@ -75,4 +77,79 @@ func (q *Queries) GetVenueIDBySlug(ctx context.Context, slug string) (int16, err
 	var id int16
 	err := row.Scan(&id)
 	return id, err
+}
+
+const pendingResolutionIDs = `-- name: PendingResolutionIDs :many
+SELECT m.venue_market_id
+FROM markets m
+JOIN venues v ON v.id = m.venue_id
+WHERE v.slug = $1
+  AND m.resolved_at IS NULL
+  AND m.close_time <= now()
+  AND m.close_time > now() - interval '7 days'
+ORDER BY m.id
+`
+
+// Markets of this venue past close_time in the last 7 days with no recorded
+// result. WHY 7 days: quotes only go back to 2026-11-28, so older results
+// have nothing to score against yet; older ones are a gated backfill.
+// Known gap (D17): a market the venue closed early (before close_time) is
+// not pending until its close_time passes.
+func (q *Queries) PendingResolutionIDs(ctx context.Context, slug string) ([]string, error) {
+	rows, err := q.db.Query(ctx, pendingResolutionIDs, slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var venue_market_id string
+		if err := rows.Scan(&venue_market_id); err != nil {
+			return nil, err
+		}
+		items = append(items, venue_market_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordResolutions = `-- name: RecordResolutions :execrows
+UPDATE markets m
+SET resolved_outcome_id = o.id,
+    resolved_at         = r.resolved_at,
+    status              = 'closed'
+FROM (SELECT unnest($2::text[])         AS venue_market_id,
+             unnest($3::text[])        AS venue_outcome_id,
+             unnest($4::timestamptz[])      AS resolved_at) r
+JOIN outcomes o ON o.venue_outcome_id = r.venue_outcome_id
+WHERE m.venue_id = $1
+  AND m.venue_market_id = r.venue_market_id
+  AND o.market_id = m.id
+  AND m.resolved_at IS NULL
+`
+
+type RecordResolutionsParams struct {
+	VenueID         int16
+	VenueMarketIds  []string
+	VenueOutcomeIds []string
+	ResolvedAts     []pgtype.Timestamptz
+}
+
+// One statement for the whole batch (parallel arrays). WHY the join to
+// outcomes instead of a subquery: a winner we don't know as an outcome must
+// record nothing, not "resolved with no winner". Idempotent: rows that
+// already have resolved_at are left alone.
+func (q *Queries) RecordResolutions(ctx context.Context, arg RecordResolutionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordResolutions,
+		arg.VenueID,
+		arg.VenueMarketIds,
+		arg.VenueOutcomeIds,
+		arg.ResolvedAts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
