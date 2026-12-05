@@ -45,14 +45,21 @@ corridord reads `DB_URL` from `.env`; `make verify` / `make backup` /
 different DB than the one corridord writes. Local/offline dev = bring your
 own Postgres and point `DB_URL` at it.
 
+### Space is managed without deleting quotes
+Quote history is never deleted (CLAUDE.md invariant 1). `QUOTE_RETENTION_DAYS`
+defaults to 36500, which makes the legacy prune job a no-op; never lower it.
+When the DB nears its size limit, fix it with dedupe, compaction of churned
+tables (e.g. `markets` TOAST), or a plan upgrade, each proposed and approved
+first. Never DELETE quotes, markets, matches or events to make room.
+
 ### Quotes are price CHANGES, not fixed-interval samples (Phase 1.5)
 The quote write path dedups: a row is stored only when an outcome's
 **bid/ask/last** differ from its last stored quote (volume/liquidity do NOT
 trigger a write — they drift every cycle and would defeat dedup; the latest
 values ride along on whatever row a price change produces). This cut row
-growth ~5-20× to keep `quotes` under the Supabase free-tier cap; writing
-every ~10s sample would otherwise cross 500MB in days and flip the project
-read-only (ingestion writes fail — prime-directive nightmare).
+growth ~5-20×; writing every ~10s sample would cross the DB size limit in
+days and flip the project read-only (ingestion writes fail — prime-directive
+nightmare).
 
 Consequences anyone touching this must know:
 - **Point-in-time price = the most recent quote row at or before T**, carried

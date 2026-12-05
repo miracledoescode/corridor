@@ -1,0 +1,5 @@
+# Changelog
+
+Newest first. One line per shipped item.
+
+- 2026-12-05 — Phase 0: spread engine + Telegram off by default; quote retention default 36500 days (never prune); NGN FX job and KXCLUBWC removed; README/RUNBOOK re-pointed at docs/PLAN.md; SaaS DESIGN.md archived.

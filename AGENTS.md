@@ -1,95 +1,74 @@
 # Corridor — AGENTS.md
 
 ## What this is
-Corridor is "Google Flights for prediction markets": an AI-native price-comparison and
-arbitrage-alert layer across prediction market venues (Polymarket, Kalshi,
-Bayse; more later). Pure data layer — no custody, no bets, no execution.
+Corridor is my own prediction-market agent: a data layer that captures every
+market and quote across Polymarket and Kalshi, plus a forecasting agent that is
+scored against the market. Build it for myself; IF it proves an edge, use it to
+make money. Paper only until the money gate in docs/PLAN.md passes.
 
-## Prime directive
-INGESTION NEVER GOES DOWN. The odds-history database is the moat and cannot
-be backfilled. In any tradeoff, choose what keeps quotes flowing and raw
-data stored.
+## Where things live
+- **Plan (goal, phases, decisions):** docs/PLAN.md
+- **Current handoff:** docs/handoff-phase0-1.md
+- **Progress log (append-only):** docs/progress.md
+- **Ops / connection rules:** RUNBOOK.md (read before touching DB or connection code)
+- Go daemon: cmd/corridord, internal/{ingest,store,api,cache}
+- Parked (do not build or extend): internal/spread, internal/notify, web/
+- Python matcher: match/ (uv). Agent (Phase 3, not yet): agent/ (uv)
+- Archive: docs/archive/
 
-## Architecture (do not deviate without asking)
-- Modular monolith, one repo. Go binary `corridord` = ingest + spread +
-  notify + api. Python `match/` = batch jobs, not a service.
-- Supabase managed Postgres + pgvector (plain-Postgres schema, NO
-  TimescaleDB — Supabase doesn't offer it; quotes/fx_rates are ordinary
-  tables with time-ordered indexes). Redis = live top-of-book only.
-  Connect via the transaction POOLER (:6543) in pgx simple-protocol mode —
-  see RUNBOOK.md before touching connection code.
-- Raw venue payloads ALWAYS stored in JSONB next to normalized rows.
-- One adapter per venue: FetchMarkets / FetchQuotes / Health.
-- Venue isolation: per venue, two supervised loops — metadata and quotes —
-  each backoff-restarted, so one venue (or one loop) failing or running slow
-  must never affect another. Metadata and quotes are split because a slow
-  metadata write must not freeze price capture.
+## Stack and commands
+- Go 1.26, sqlc, chi, slog. Python 3.12 + uv, pydantic.
+- Supabase Postgres + pgvector via the transaction POOLER (:6543), pgx simple
+  protocol. Redis = live top-of-book only.
+- `make test` (Go tests) · `make run` (corridord locally) · `make sqlc` ·
+  `make migrate` · `make verify` · `make backup` · `make up` / `make down`
+- Matcher: `cd match && uv run python -m jobs.run_match`
 
-## Hard rules
-- Idempotent upserts; re-runs never duplicate.
-- NUMERIC for prices. Never float.
-- Arb alerts fire ONLY on confidence = EXACT matches.
-- Identified User-Agent on every venue request; respect configured rate caps.
-- No secrets in code or commits — .env only. If you ever see a key, stop
-  and tell me.
-- Ask before adding any dependency.
-- In any new area: propose the file tree / migration diff first, wait for
-  approval, then code in small conventional commits (feat:/fix:/chore:).
+## Invariants
+1. INGESTION NEVER GOES DOWN, AND QUOTE HISTORY IS NEVER DELETED. Solve space
+   problems by dedupe/compaction or a plan upgrade, never by deleting quotes.
+2. Venue isolation: per venue, separate supervised metadata and quote loops;
+   one failing or slow loop never affects another.
+3. Raw venue payloads always stored in JSONB next to normalized rows.
+4. Idempotent upserts; re-runs never duplicate.
+5. NUMERIC for prices and probabilities. Never float in storage.
+6. PAPER ONLY: no code that places orders, signs transactions or moves money
+   until docs/PLAN.md Phase 4's gate passes and I approve Phase 5.
+7. Crypto price markets match by the structured parser (asset, strike,
+   comparator, deadline, price source). EXACT only when every field agrees;
+   embedding similarity alone never produces EXACT.
+8. Every forecast is stored with the market price at forecast time, the model
+   and an input hash, so it can be scored honestly later.
+9. Identified User-Agent on every venue request; respect rate caps. Kalshi
+   scopedSeries is an allowlist: read its guardrail comment before adding.
+10. Spread engine and Telegram stay off (SPREAD_ENABLED / TELEGRAM_ENABLED
+    default false). Don't enable or extend them.
+11. Plan before executing: in any new area propose the file tree / migration /
+    diff first. Small conventional commits (feat:/fix:/chore:).
+12. Ask before adding any dependency.
 
-## Style
-- Go: stdlib-first, slog logging, table-driven tests, sqlc for queries, chi router.
-- Python: uv, pydantic for LLM structured outputs, type hints everywhere.
+## Data and secrets
+- No secrets in code or commits; .env only. If you see a key, stop and tell me.
+- The live Supabase DB is production. Read-only queries are fine. Migrations,
+  bulk UPDATE/DELETE, VACUUM and anything that locks a table: stop and ask.
+- Never delete quotes, markets, matches or events rows.
 
-## Founder context — important
+## Config (env)
+DB_URL, REDIS_URL, QUOTE_RETENTION_DAYS (36500 = never prune),
+SPREAD_ENABLED=false, TELEGRAM_ENABLED=false, POLYMARKET_*_URL,
+KALSHI_BASE_URL (keyless external-api host), GROQ_API_KEY, USER_AGENT_CONTACT.
+See .env.example.
+
+## Git
+Commit locally after each work item. Never push. Never force anything.
+
+## Founder context
 I am learning while building. For every non-obvious decision, add a short
-"WHY:" paragraph in the PR description or comment. Teach, don't dumb down.
+"WHY:" paragraph in the commit message or comment. Teach, don't dumb down.
 
-## Current phase
-Phase 1 (ingestion spine: Polymarket + Kalshi): ✅ DONE — live on prod
-(Supabase), both venues ingesting, RLS on, verified against the live DB.
+If the specs and this file disagree, stop and ask.
 
-Phase 2 is CURRENT: the matching engine in match/ (Python, uv). Goal: fill
-markets.event_id and market_matches. Do NOT build the spread engine,
-Telegram bot, or web ahead of phase. Still-open Phase-1 ops carried
-forward: an always-on host for corridord, and nightly backup.sh with a
-proven restore.
-
-Pipeline:
-1. embed.py — sentence-transformers (bge-small-en-v1.5, 384-dim) over
-   market titles+descriptions → store in markets.embedding (pgvector).
-2. pair_llm.py — for cross-venue candidates above cosine 0.80: ask the LLM
-   (env-configured: DeepSeek or Gemini Flash) "same real-world event?"
-   with pydantic-validated structured output {same: bool, why: str}.
-3. resolution_diff.py — for confirmed pairs, diff resolution_criteria;
-   output confidence EXACT | CHECK_TERMS | RELATED + a one-line diff note.
-4. Write market_matches (market_a < market_b); link/create events rows.
-5. review_queue.py — CLI showing un-reviewed matches; my keypress
-   approves/rejects → sets reviewed_by_human.
-Costs: batch, cache by content-hash so nothing is re-asked. Target <$3/mo.
-Acceptance: World Cup markets across all venues matched; zero false EXACTs
-in my manual spot-check of 30; jobs/run_match.py is cron-safe (idempotent).
-
-Phase 3: internal/spread + internal/notify.
-- Spread: for every EXACT match, compute cross-venue spread net of
-  venues.fee_model and fx_rates (₦ via latest USDNGN_PARALLEL). Arb =
-  YES@A + NO@B < 1.00 net. Write alerts rows. Include executable size
-  estimate from liquidity field — never advertise an arb bigger than its book.
-- FX job: poll exchange P2P USDT/NGN mid → fx_rates (every 10 min).
-- Notify: telebot v4. Free channel: 2-3 delayed/watermarked spreads daily.
-  Pro (whitelist of chat IDs for now): instant alerts. /event <q> searches
-  events and prints a side-by-side odds table. Alert copy: terse, numeric,
-  screenshot-friendly. Dispatch BEFORE any human (me) sees it — log
-  dispatched_at first. (Front-running policy is product law.)
-Acceptance: a real spread alert lands in my Telegram with venue, prices,
-net edge, size, and links.
-
-Phase 4: web/ — static page on Cloudflare Pages hitting GET /v1/events and
-/v1/quotes (add CORS + 30s cache headers to internal/api).
-htmx + Tailwind CDN, no build step. One screen: search box, table of events
-sorted by spread, the "corridor" gap rendered as a shaded bar between venue
-prices, 7-day sparkline per event. No login. Every row screenshot-ready:
-clean numbers, venue logos, timestamp, corridor.app watermark.
-
+## Request templates
 Bug report. Observed: <what happened, exact output/logs>. Expected: <what
 should happen>. Repro: <steps/command>. Recent changes: <last commits>.
 Investigate root cause BEFORE proposing a fix; show me the evidence chain,

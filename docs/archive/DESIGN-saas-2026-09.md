@@ -21,7 +21,7 @@ Nobody can backfill 850K+ quotes of historical data. This means:
 | Open-sourcing the code... | ...strengthens the business because... |
 |---|---|
 | Builds trust | Prediction market users are crypto-adjacent; they verify before they trust |
-| Attracts contributors | New venue adapters (Bayse, PredictIt, Metaculus) from the community |
+| Attracts contributors | New venue adapters (PredictIt, Metaculus) from the community |
 | Deepens the data moat | More adapters → more coverage → more value in the hosted dataset |
 | Reduces support burden | Self-hosters handle their own infra; you sell the hosted data |
 
@@ -83,7 +83,7 @@ pairs.
 
 **Pipeline:** embed → LLM confirm → resolution diff → human review CLI
 
-**Acceptance:** World Cup markets across all venues matched; zero false EXACTs
+**Acceptance:** crypto price-level markets (BTC/ETH daily, weekly, monthly) matched across venues; zero false EXACTs
 in a manual spot-check of 30; `run_match.py` is cron-safe.
 
 **Status:** Pipeline code exists and runs. Needs validation against acceptance
@@ -100,19 +100,12 @@ Push arb alerts to Telegram.
 - For every EXACT-confidence match in `market_matches`:
   - Fetch latest quotes for both sides
   - Apply venue fee models from `venues.fee_model`
-  - Apply FX conversion via `fx_rates` (₦ via USDNGN_PARALLEL)
   - Arb = YES@A + NO@B < 1.00 net of fees
   - Compute executable size from `liquidity` field — never advertise bigger
     than the book supports
   - Write to `alerts` table
 
-#### 3b. FX job (`internal/spread/fx.go`)
-
-- Poll exchange P2P USDT/NGN mid-rate → `fx_rates` table
-- Every 10 minutes
-- Source: configurable (Binance P2P, Bybit P2P, or manual override)
-
-#### 3c. Telegram bot (`internal/notify/`)
+#### 3b. Telegram bot (`internal/notify/`)
 
 - **Library:** telebot v4 (Go)
 - **Free channel:** Broadcast 2–3 delayed/watermarked spreads daily to a
@@ -223,23 +216,7 @@ corridor/                    ← all MIT, all public
 
 ---
 
-## 8. Geographic wedge: Nigeria + Bayse
-
-When Bayse is added (Phase 1 venue expansion):
-
-- Cross-border arb: compare USD-denominated Polymarket/Kalshi odds against
-  NGN-denominated Bayse odds
-- FX edge: the ₦ parallel rate creates spreads that don't exist in USD-only
-  comparisons
-- **This is a wedge nobody else is building for.** US-focused tools can't
-  serve this market because they don't track NGN venues or parallel rates.
-
-The FX job in Phase 3b (USDNGN_PARALLEL polling) is the infrastructure for
-this. Build it early, even before Bayse integration, so the rate history accrues.
-
----
-
-## 9. Go-to-market (first 90 days)
+## 8. Go-to-market (first 90 days)
 
 | Week | Action |
 |---|---|
@@ -263,20 +240,20 @@ this. Build it early, even before Bayse integration, so the rate history accrues
 
 ---
 
-## 10. Risks and mitigations
+## 9. Risks and mitigations
 
 | Risk | Severity | Mitigation |
 |---|---|---|
 | Venue API changes / rate limiting | High | Adapter isolation + backoff already built; raw JSONB allows re-normalization |
 | False EXACT matches → fake arb alerts | Critical | Safety property: demote when unsure. Human review before EXACT. Never auto-promote. |
-| Competitors with more resources | Medium | Data moat (can't backfill history) + Nigeria/NGN wedge + open-source trust |
+| Competitors with more resources | Medium | Data moat (can't backfill history) + open-source trust |
 | Regulatory risk (gambling association) | Medium | No custody, no execution, no bets. Pure data layer. Clear disclaimers. |
 | Supabase free tier limits | Low | Retention pruning already built. Upgrade to Pro ($25/mo) when revenue covers it. |
 | Ingestion downtime | Critical | Prime directive. Always-on host is the #1 ops priority. |
 
 ---
 
-## 11. Success metrics
+## 10. Success metrics
 
 | Metric | Phase 3 target | Phase 4 target |
 |---|---|---|
@@ -289,7 +266,7 @@ this. Build it early, even before Bayse integration, so the rate history accrues
 
 ---
 
-## 12. What to build RIGHT NOW
+## 11. What to build RIGHT NOW
 
 **Priority 1:** Validate Phase 2 acceptance criteria (matching pipeline).
 **Priority 2:** Build Phase 3a (spread engine) + 3c (Telegram bot MVP).

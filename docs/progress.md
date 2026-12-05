@@ -1,0 +1,51 @@
+# Progress log
+
+Append-only. Never rewrite past entries. Newest at the bottom.
+
+Entry format:
+```
+## YYYY-MM-DD — <who: claude.ai | claude-code | miracle> — <item>
+- Did: ...
+- Check: <command/query> → <exact result>
+- Decisions: D<n> <text> (if any)
+- Next / blocked: ...
+```
+
+## 2026-12-05 — claude.ai — planning session
+- Did: audit of repo + live DB; wrote docs/PLAN.md, CLAUDE.md/AGENTS.md rewrite,
+  docs/handoff-phase0-1.md; removed Nigeria and World Cup scope; added parked
+  flags and retention default in cmd/corridord (uncompiled — Go unavailable).
+- Check: baseline numbers recorded in docs/handoff-phase0-1.md.
+- Decisions: D1–D11 listed in docs/handoff-phase0-1.md (Claude Code copies them here).
+- Next / blocked: server still prunes quotes until Miracle changes its env.
+
+## 2026-12-05 — claude-code — decisions log (copied from docs/handoff-phase0-1.md)
+- D1 Goal: own forecasting/trading agent; money only if it proves an edge. Paper only.
+- D2 Nigeria/Bayse/NGN FX dropped (docs edited, internal/spread/fx.go deleted).
+- D3 World Cup dropped as focus; focus = crypto price levels (BTC/ETH). KXCLUBWC removed from Kalshi scopedSeries.
+- D4 Spread engine + Telegram parked: SPREAD_ENABLED / TELEGRAM_ENABLED, default false.
+- D5 Polymarket ingestion stays broad (top by 24h volume, all categories).
+- D6 Crypto matching via structured parser; embeddings never make EXACT.
+- D7 Paper only until the Phase 4 money gate.
+- D8 Quote history is never deleted; QUOTE_RETENTION_DAYS default 7 → 36500.
+- D9 This handoff covers Phase 0 + 1 only.
+- D10 Prod DB: read-only queries OK; migrations, bulk updates, VACUUM → stop and ask.
+- D11 corridord runs on a server/cloud host; host env changes are Miracle's.
+- Check before work: `go build ./... && go vet ./... && go test ./...` → all ok.
+
+## 2026-12-05 — claude-code — items 0+1: stale docs, verify Phase 0 code
+- Did: archived DESIGN.md → docs/archive/DESIGN-saas-2026-09.md; README intro,
+  status table (PLAN.md phases), Gemini→Groq, parked spread/notify; RUNBOOK
+  "Space is managed without deleting quotes" section, free-tier wording removed.
+  Committed Phase 0 code in pieces (fx.go, KXCLUBWC, flags+retention, .gitignore).
+- Check: stale-reference `git grep` (handoff item 0) → no matches.
+  `go build ./... && go vet ./... && go test ./...` → all ok, including
+  TestParkedFeatureAndRetentionDefaults.
+- Not checked: running corridord locally. WHY: startup runs goose migrations
+  and the retention DELETE against DB_URL, which is prod; a second ingester on
+  prod is not a read-only query. Local Postgres needs pgvector and no such
+  image is on this machine (pulling one = download). Miracle checks the two
+  log lines on the server after deploy.
+- Decisions: D12 the Phase 0 "logs show spread engine disabled /
+  retention_days=36500" check moves to post-deploy on the server (above).
+- Next: item 2 (markets churn).

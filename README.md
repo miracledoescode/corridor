@@ -1,29 +1,31 @@
 # Corridor
 
-A cross-venue prediction market data layer — live ingestion, storage, and event-matching infrastructure for comparing odds across Polymarket, Kalshi, and beyond.
+A personal prediction-market agent: a data layer that captures every market and quote across Polymarket and Kalshi, plus a forecasting agent that is scored against the market price.
 
-Think: the plumbing for "Google Flights for prediction markets."
+The goal is evidence, not hope: the agent only ever touches real money if it beats the market net of fees over enough resolved markets. Until then everything is paper. See [`docs/PLAN.md`](./docs/PLAN.md).
 
 ---
 
 ## What it does
 
-Corridor ingests live top-of-book quotes from multiple prediction market venues, deduplicates and stores them efficiently, and matches equivalent events across venues so you can compare odds on the same real-world question — and eventually detect arbitrage.
+Corridor ingests live top-of-book quotes from Polymarket and Kalshi, keeps every price change forever, tracks each market from open to closed to resolved, and pairs equivalent markets across venues. That history is what the forecasting agent is scored against.
 
-No custody. No execution. No gambling license required.
+No custody. No order placement. Paper only.
 
 ---
 
 ## Status
 
-| Phase | Scope | Status |
-|---|---|---|
-| 1 — Ingestion spine | Polymarket + Kalshi → Postgres, `/healthz` | ✅ live |
-| 2 — Matching engine | embed → LLM confirm → resolution diff → `market_matches` | 🔨 in progress |
-| 3 — Spread + alerts | Fee/FX-adjusted arb detection, Telegram alerts | 📅 planned |
-| 4 — Web | Static odds-comparison page on Cloudflare Pages | 📅 planned |
+Phases from [`docs/PLAN.md`](./docs/PLAN.md):
 
-**Live numbers (as of July 2026):** 10,500+ markets ingested, 850K+ quotes captured, ~4s lag, Polymarket + Kalshi both running.
+| Phase | Goal | Status |
+|---|---|---|
+| 0 — Re-point | Repo and docs describe only this goal; spread + Telegram parked; quote retention off | ✅ done |
+| 1 — Trustworthy data | Every quote kept; every market's lifecycle and resolution known; DB under its limit | 🔨 in progress |
+| 2 — Crypto coverage | BTC/ETH price-level markets on both venues, paired by a structured parser | 📅 planned |
+| 3 — Forecast loop | Agent forecasts daily, scored against the market (Brier, paper P&L) | 📅 planned |
+| 4 — Edge search | Money gate: does the agent beat the market anywhere? | 📅 planned |
+| 5 — Small live trading | Only if the gate passes | ⛔ gated |
 
 ---
 
@@ -34,7 +36,7 @@ No custody. No execution. No gambling license required.
 - **Separate metadata and quote loops:** A slow metadata write can never freeze price capture. Each venue runs two independent supervised goroutines.
 - **Row-level security:** RLS policies on all core tables.
 - **Kalshi scoping guardrail:** An unscoped sweep once pulled 187K combinatorial parlay markets and crashed ingestion for ~47 hours. The fix is a `scopedSeries` allowlist in `internal/ingest/kalshi/adapter.go` — an empty allowlist refuses to sweep entirely. If you add venue coverage, respect this pattern.
-- **Matching pipeline (in progress):** `match/` — sentence-transformers embeddings → cosine prefilter → Gemini Flash LLM confirmation → resolution-criteria diffing → `EXACT / CHECK_TERMS / RELATED` confidence tiers → human review CLI.
+- **Matching pipeline (in progress):** `match/` — sentence-transformers embeddings → cosine prefilter → Groq LLM confirmation → resolution-criteria diffing → `EXACT / CHECK_TERMS / RELATED` confidence tiers → human review CLI.
 
 ---
 
@@ -42,18 +44,18 @@ No custody. No execution. No gambling license required.
 
 When uncertain, always demote. Never auto-promote to `EXACT`.
 
-A false "these are the same market" match is the single biggest trust risk in this kind of product — it's what would cause a spread engine to advertise a fake arbitrage. The design enforces this at every step: the LLM must affirmatively confirm, the resolution diff must agree, and a human reviews before anything reaches `EXACT`. If you extend the matcher, keep this property.
+A false "these are the same market" match is the single biggest trust risk in this kind of product — it would score the agent against the wrong price, or advertise a fake arbitrage. The design enforces this at every step: the LLM must affirmatively confirm, the resolution diff must agree, and a human reviews before anything reaches `EXACT`. If you extend the matcher, keep this property.
 
 ---
 
 ## Getting started
 
-**Prerequisites:** Go 1.22+, Python 3.12+, Docker, `make`, `uv`
+**Prerequisites:** Go 1.26+, Python 3.12+, Docker, `make`, `uv`
 
 ```bash
 git clone https://github.com/miracledoescode/corridor
 cd corridor
-cp .env.example .env          # fill in DB_URL (Supabase or local Postgres) + GEMINI_API_KEY
+cp .env.example .env          # fill in DB_URL (Supabase or local Postgres) + GROQ_API_KEY
 make up                       # redis sidecar
 make migrate                  # run goose migrations
 make run                      # start corridord (ingest + api)
@@ -83,15 +85,15 @@ corridor/
 │   │   ├── polymarket/
 │   │   └── kalshi/
 │   ├── store/                 # pgx + sqlc-generated queries
-│   ├── spread/                # cross-venue math, fees, FX (unfinished)
-│   ├── notify/                # telegram dispatch (unfinished)
+│   ├── spread/                # cross-venue spread math (parked, SPREAD_ENABLED=false)
+│   ├── notify/                # telegram dispatch (parked, TELEGRAM_ENABLED=false)
 │   └── api/                   # /healthz, /v1/events, /v1/quotes
 ├── match/                     # Python matching engine (batch jobs)
 │   ├── pyproject.toml         # uv project
 │   ├── matcher/
 │   │   ├── db.py              # shared psycopg3 + pgvector connection
 │   │   ├── embed.py           # sentence-transformers → markets.embedding
-│   │   ├── pair_llm.py        # cosine prefilter → Gemini confirms same event
+│   │   ├── pair_llm.py        # cosine prefilter → Groq LLM confirms same event
 │   │   ├── resolution_diff.py # resolution criteria diff → confidence tier
 │   │   └── review_queue.py    # human review CLI
 │   └── jobs/run_match.py      # cron entrypoint (idempotent)
@@ -109,18 +111,20 @@ Modular monolith. One binary, one database, venue isolation via goroutines.
 ```
 ingest/  → Go     — venue adapters, supervised polling, raw JSONB storage
 match/   → Python — LLM-powered event matching (batch jobs)
-spread/  → Go     — fee/FX-adjusted spread engine, arb detection (planned)
-notify/  → Go     — Telegram alerts (planned)
+spread/  → Go     — fee-adjusted spread engine (parked)
+notify/  → Go     — Telegram alerts (parked)
+agent/   → Python — forecasting agent (Phase 3, not yet built)
 ```
 
-**Stack:** Go 1.22 · Python 3.12 · PostgreSQL + pgvector · Redis · Docker
+**Stack:** Go 1.26 · Python 3.12 · PostgreSQL + pgvector · Redis · Docker
 
 **Design principles:**
 - Raw venue payloads stored in JSONB — normalization is re-runnable, history is not
 - `NUMERIC` for all prices — never `float`
 - One goroutine per venue — one venue failing never affects another
 - Idempotent upserts everywhere
-- Arb alerts fire only on `EXACT` confidence matches (resolution-criteria verified)
+- Quote history is never deleted — space is managed by dedupe/compaction or a plan upgrade
+- Crypto price markets pair by a structured parser; embeddings alone never produce `EXACT`
 
 ---
 
@@ -130,9 +134,8 @@ notify/  → Go     — Telegram alerts (planned)
 |---|---|---|---|
 | Polymarket | Global | Public (Gamma + CLOB) | ✅ live |
 | Kalshi | US | Public REST | ✅ live |
-| Bayse | Nigeria / Africa | — | 📅 planned |
 
-**Kalshi series in scope:** crypto (BTC), US politics (SCOTUS, debt ceiling, stock trading ban), sports (NBA, NFL, F1, Club World Cup, EPL), macro (Fed), space (Starship). See `scopedSeries` in `internal/ingest/kalshi/adapter.go` to add more — but read the guardrail comment first.
+**Kalshi series in scope:** crypto (BTC), US politics (SCOTUS, debt ceiling, stock trading ban), sports (NBA, NFL, F1, EPL), macro (Fed), space (Starship). See `scopedSeries` in `internal/ingest/kalshi/adapter.go` to add more — but read the guardrail comment first.
 
 ---
 
