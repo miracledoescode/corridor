@@ -127,3 +127,17 @@ If a future change reintroduces `26000`, the cause is almost always a code
 path that bypassed this config (a new pool, a raw `pgxpool.New`, or a tool
 like goose opened without simple protocol). Do not "fix" it by switching to
 the session pooler or direct connection — keep simple protocol.
+
+## Running the DB integration tests locally
+The store tests (`internal/store/*_integration_test.go`) need `TEST_DB_URL`
+and refuse any non-local host (they migrate and DELETE). pgvector is not
+needed: load the sqlc schema instead of migration 001 and mark 001-003 applied.
+
+```powershell
+docker run -d --name corridor-testdb -e POSTGRES_USER=corridor -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corridor -p 55432:5432 postgres:16
+Get-Content internal/store/schema.sql -Raw | docker exec -i corridor-testdb psql -q -U corridor -d corridor
+"INSERT INTO venues (slug,name) VALUES ('polymarket','Polymarket'),('kalshi','Kalshi'); CREATE TABLE goose_db_version (id serial primary key, version_id bigint not null, is_applied boolean not null, tstamp timestamp default now()); INSERT INTO goose_db_version (version_id,is_applied) VALUES (0,true),(1,true),(2,true),(3,true);" | docker exec -i corridor-testdb psql -q -U corridor -d corridor
+$env:TEST_DB_URL='postgres://corridor:test@localhost:55432/corridor?sslmode=disable'; go test ./... -count=1
+```
+If `schema.sql` already has columns from a newer migration, mark that
+migration applied too, or goose will try to add them again.

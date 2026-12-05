@@ -114,3 +114,98 @@ Entry format:
   the backfill runs, so the closer and ActiveMarketIDs scan the ~70 MB heap.
   Gets cheap after the backfill. match/matcher/pair_llm.py filters status
   only, so it sees expired rows until then.
+
+## 2026-12-05 — claude-code — item 4: resolution ingestion
+- Partial: spike + parsers on development; migration + store + resolve loop
+  on local branch `phase1-resolutions` (NOT merged). **BLOCKED on approval
+  of migration 004.**
+- Spike (on development): real fixtures in internal/ingest/*/testdata,
+  parseResolution per venue with table tests, docs/resolution-fields.md.
+  Findings: Polymarket `closed=true` ≠ resolved (needs umaResolutionStatus or
+  resolutionStatus = "resolved", winner = outcomePrices "1"); Gamma id lookup
+  returns [] without `closed=true` and only 20 of 50 ids without `limit`;
+  Kalshi answers `status=settled` with `status: "finalized"`.
+- Branch `phase1-resolutions` (commits bfdf41b, 527de48): migrations/004
+  (nullable resolved_outcome_id + resolved_at, FK added NOT VALID, SET LOCAL
+  lock_timeout 3s), a third supervised loop per venue (off by default,
+  RESOLUTION_POLL_INTERVAL_S, D19), Polymarket batched id lookup (a failed
+  batch is skipped, not fatal), Kalshi settled sweep inside scopedSeries
+  bounded by min_close_ts = now-7d, one-statement
+  idempotent RecordResolutions that records only a winner that is one of our
+  outcomes, and resolved markets never rewritten/reopened by the upsert.
+- Tests: TestRecordResolutions (pending window, known/unknown winner,
+  idempotent, no overwrite, no reopen), TestResolveLoop (records; no venue
+  call when nothing pending), adapter TestFetchResolutions for both venues
+  (batching + limit + closed=true; settled + id filter). Migration 004
+  applied cleanly to the local test DB. Full suite green.
+- Live dry run (nothing written; pending set exported read-only from prod):
+  kalshi 23/23 resolved, polymarket 1,428/1,466, 0 winners outside our
+  outcomes. 25-row sample for hand-check: docs/resolution-handcheck-2026-12-05.md.
+  KXBTCY's settled sweep timed out once (skipped, retried next cycle).
+- Decisions:
+  - D17 Pending set = past close_time within 7 days, unresolved. Older
+    markets (~41.5k) are a separate, gated backfill. Known gap: a market the
+    venue settles before its close_time stays `active` (and quoted) until
+    close_time passes — seen live: KXF1RACE-LASV26-* settled 2026-11-22.
+    **Miracle to decide** if early settles matter now (fix: include active
+    tickers in the Kalshi settled sweep, which costs nothing extra).
+  - D18 Migration 004 and its code live on a branch because corridord
+    auto-applies migrations at startup and exits on failure.
+  - D19 Resolution loop is off until approved (RESOLUTION_POLL_INTERVAL_S
+    defaults to 0; 0/negative = kill switch). WHY: a fresh reviewer caught
+    that deploying with it on would run the ~1,450-row bulk UPDATE with no
+    approval step. Enable with 600 once 004 is applied.
+- Milestone review (fresh reviewer, items 3–4): fixed default-on loop, no
+  kill switch, FK validation scan under ACCESS EXCLUSIVE, Polymarket
+  all-or-nothing batches, unbounded Kalshi settled sweep. Confirmed no
+  wrong-winner path (o.market_id = m.id pins Kalshi's shared yes/no ids).
+  Skipped nits: resolve-loop errors overwrite the venue's LastErr/Restarts
+  (status only; health reads the quote loop); item-3 closer has no
+  close_time index (see item 3 known cost).
+- Approval needed, in this order: (1) apply 004 by hand on the direct/session
+  connection (not :6543), (2) merge `phase1-resolutions`, deploy, (3) set
+  RESOLUTION_POLL_INTERVAL_S=600 and restart. First pass records ~1,450
+  resolutions (a bulk UPDATE of that many rows). (4) Check:
+  `SELECT count(*) FROM markets WHERE resolved_at IS NOT NULL` ≥ 20.
+
+## 2026-12-05 — claude-code — item 5: space reclaim plan
+- Done as a proposal (nothing run): docs/space-reclaim-proposal.md. Baseline
+  09:02 UTC: DB 534 MB; markets 435 MB (TOAST 359 MB, ~140 MB dead);
+  quotes index 47 MB for a 9.7 MB heap (~40 MB bloat); outcomes ~10–15 MB.
+  pg_repack 1.5.2 available, not installed. Recommendation: REINDEX
+  CONCURRENTLY the quotes index now; pg_repack markets+outcomes (or Pro
+  plan); avoid VACUUM FULL (pauses quote capture). **Miracle decides.**
+
+## 2026-12-05 — claude-code — For Miracle
+Queue 0–5 worked. Suite green (`go vet`, `go test ./...` with TEST_DB_URL on a
+local postgres:16). Everything committed locally, nothing pushed.
+
+Do today:
+1. **URGENT, before 22:49 UTC:** `docker compose up -d --build corridord`.
+   The running container still has QUOTE_RETENTION_DAYS=7 and prunes quotes
+   every 24h (deleted 51,336 at its last start). See the URGENT entry above.
+2. Then check its log for `spread engine disabled` and `retention_days=36500`.
+
+Approve and run (stop-list items, in order):
+3. Item 3 backfill: docs/sql/2026-12-05-close-expired-markets.sql (~43k
+   rows, batched). Check after: `active` with close_time <= now() = 0.
+4. Item 4: apply migrations/004 by hand on the direct/session connection,
+   merge `phase1-resolutions`, deploy, set RESOLUTION_POLL_INTERVAL_S=600.
+   First pass writes ~1,450 resolutions. Check `resolved_at IS NOT NULL` ≥ 20.
+5. Hand-check the 25 rows in docs/resolution-handcheck-2026-12-05.md
+   against the venue sites (ideally before step 4).
+6. Item 5: pick a space plan (docs/space-reclaim-proposal.md). Cheapest first
+   step: REINDEX CONCURRENTLY the quotes index. Also check whether Supabase
+   shows a read-only warning at 534 MB.
+
+Confirm or overrule:
+- D13 raw excluded from the change check (daily refresh instead).
+- D16 no "absent from the open list" closing.
+- D17 early settles stay `active` until close_time (cheap Kalshi fix ready).
+- D19 resolution loop off until you enable it.
+
+After deploy: `n_tup_upd` on markets stays flat over 5 min (item 2).
+
+Still gated: resolution backfill for markets closed >7 days ago (~41.5k).
+Local leftovers you can delete: the `corridor-testdb` container (recipe to
+recreate it is in RUNBOOK.md).
