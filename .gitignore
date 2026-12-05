@@ -12,3 +12,11 @@
 __pycache__/
 *.pyc
 .venv/
+
+# More secrets / local-only (never commit)
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+.claude/settings.local.json
