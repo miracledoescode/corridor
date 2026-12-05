@@ -49,3 +49,17 @@ Entry format:
 - Decisions: D12 the Phase 0 "logs show spread engine disabled /
   retention_days=36500" check moves to post-deploy on the server (above).
 - Next: item 2 (markets churn).
+
+## 2026-12-05 — claude-code — URGENT: prod ingester on this machine still prunes
+- Found: docker container `corridor-corridord-1` (restart=unless-stopped) on
+  this Windows machine writes to the prod Supabase transaction pooler
+  (:6543). Started 2026-12-04 22:49 UTC
+  with the OLD build and `QUOTE_RETENTION_DAYS=7`; its startup prune logged
+  `"deleted":51336,"retention_days":7`. The prune repeats every 24h, so the
+  next one is ~2026-12-05 22:49 UTC.
+- Not touched: restarting/recreating it is a host/deploy change (D11, stop
+  list). Push notification sent to Miracle.
+- Fix (Miracle): `.env` already has QUOTE_RETENTION_DAYS=36500 (compose
+  reads it via env_file); the container just predates it. Run
+  `docker compose up -d --build corridord` before 22:49 UTC. The new build
+  also defaults to 36500 if the variable is missing.
