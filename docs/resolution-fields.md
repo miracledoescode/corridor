@@ -9,7 +9,7 @@ below was checked against real public-API responses; fixtures are in
 
 | Need | Field | Notes |
 |---|---|---|
-| Fetch closed markets | `GET /markets?closed=true&id=A&id=B…` | Repeated `id` works. **Without `closed=true` the same call returns `[]`.** |
+| Fetch closed markets | `GET /markets?closed=true&limit=50&id=A&id=B…` | Repeated `id` works. **Without `closed=true` the same call returns `[]`. Without `limit` it returns only 20 of 50 ids** (default page size), silently. |
 | Is it resolved? | `umaResolutionStatus == "resolved"` **or** `resolutionStatus == "resolved"` | UMA-oracle markets use the first, auto-resolved markets the second. 200/200 sampled closed markets had one of them. `closed=true` alone is not enough. |
 | Winner | index `i` where `outcomePrices[i] == "1"`, every other `"0"` | `outcomePrices` and `clobTokenIds` are JSON-encoded arrays inside strings, parallel by index. `clobTokenIds[i]` is our `outcomes.venue_outcome_id`. |
 | Resolved at | `closedTime` | Format `2026-12-05 02:54:18.619336+00` (not RFC3339). For UMA markets `umaEndDate` holds the same instant. |
