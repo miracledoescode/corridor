@@ -46,6 +46,15 @@ type Quote struct {
 	Raw            json.RawMessage
 }
 
+// Resolution is a venue-confirmed final result: exactly one winning outcome.
+// Splits and voids are not represented (never guessed); see
+// docs/resolution-fields.md.
+type Resolution struct {
+	VenueMarketID  string
+	VenueOutcomeID string // the winning outcome
+	ResolvedAt     time.Time
+}
+
 // Adapter is the one-per-venue contract. Implementations must be safe for
 // concurrent use: the supervisor calls FetchMarkets and FetchQuotes from
 // the same venue goroutine, but Health may be called from the API.
