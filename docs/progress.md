@@ -63,3 +63,26 @@ Entry format:
   reads it via env_file); the container just predates it. Run
   `docker compose up -d --build corridord` before 22:49 UTC. The new build
   also defaults to 36500 if the variable is missing.
+
+## 2026-12-05 — claude-code — item 2: stop markets churn
+- Done. UpsertMarketBatch only rewrites a row when title, criteria,
+  close_time or status change, or when last_seen is >24h old (daily raw
+  refresh). UpsertOutcomeBatch only rewrites on a label change. No migration.
+- Tests: TestMarketUpsertSkipsUnchangedRows (identical pass, volatile-only
+  raw change, title change, 24h refresh, label change; checks xmin).
+  DB tests now refuse a non-local TEST_DB_URL (they migrate and DELETE).
+  Ran against a throwaway local postgres:16 loaded with internal/store/schema.sql
+  (no pgvector needed): `go test ./internal/store/` → all pass.
+- Reviews: Plan subagent (design), fresh reviewer (diff). No uptime risk.
+- Decisions:
+  - D13 raw is NOT in the change comparison. WHY: raw holds volume/prices on
+    both venues, so comparing it would still rewrite every active market every
+    loop. Raw refreshes at most daily; prices live in quotes. Departs from the
+    handoff's "IS DISTINCT FROM on raw/...". **Miracle to confirm.**
+  - D14 last_seen now means "last rewrite" (up to ~24h stale). Item 3 must
+    detect absence from the sweep's ID set in memory, never from last_seen.
+- Check after deploy (Miracle): `SELECT n_tup_upd FROM pg_stat_user_tables
+  WHERE relname='markets'` twice, 5 min apart → grows by ~0 except real changes
+  and the once-a-day refresh.
+- Skipped (reviewer nits): rows-actually-written count in logs; jitter on the
+  daily refresh. Add if the n_tup_upd check is ambiguous.
