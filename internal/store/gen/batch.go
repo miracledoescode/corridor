@@ -27,6 +27,11 @@ ON CONFLICT (venue_id, venue_market_id) DO UPDATE SET
     status              = EXCLUDED.status,
     raw                 = EXCLUDED.raw,
     last_seen           = now()
+WHERE markets.resolved_at IS NULL
+  AND ((markets.title, markets.resolution_criteria, markets.close_time, markets.status)
+          IS DISTINCT FROM
+       (EXCLUDED.title, EXCLUDED.resolution_criteria, EXCLUDED.close_time, EXCLUDED.status)
+       OR markets.last_seen < now() - interval '24 hours')
 `
 
 type UpsertMarketBatchBatchResults struct {
@@ -51,6 +56,16 @@ type UpsertMarketBatchParams struct {
 // hundreds of markets ≈ tens of seconds of latency every cycle, which froze
 // the venue's quote loop. pgx sends a batch in one round trip (and under the
 // pool's simple-protocol mode, as one combined query — pooler-safe).
+// WHY the WHERE: every sweep re-sends every open market, and `raw` carries
+// volatile fields (volume, prices) that change every loop. Rewriting the row
+// re-TOASTs raw each time, which left ~140 MB of dead TOAST in markets. Now a
+// row is rewritten only when a normalized field changes, or once per 24h so
+// raw never goes more than a day stale (invariant 3). Prices live in quotes.
+// A skipped conflict writes no new row version (only a row lock until
+// commit). last_seen therefore means "last rewrite": up to ~24h old for a
+// market still in the sweep, so never use it to detect absence.
+// Resolution fields must NOT be written through this upsert: it would skip them.
+// A resolved market is final: it is never rewritten or reopened.
 func (q *Queries) UpsertMarketBatch(ctx context.Context, arg []UpsertMarketBatchParams) *UpsertMarketBatchBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {
@@ -98,6 +113,7 @@ WHERE m.venue_id = $3
   AND m.venue_market_id = $4
 ON CONFLICT (market_id, venue_outcome_id) DO UPDATE SET
     label = EXCLUDED.label
+WHERE outcomes.label IS DISTINCT FROM EXCLUDED.label
 `
 
 type UpsertOutcomeBatchBatchResults struct {
@@ -116,6 +132,7 @@ type UpsertOutcomeBatchParams struct {
 // Resolves market_id inline from (venue_id, venue_market_id) so outcomes need
 // no surrogate id handed back from the market upsert — the whole metadata
 // write becomes two batches (markets, then outcomes) in one transaction.
+// WHY: same no-churn rule as markets.
 func (q *Queries) UpsertOutcomeBatch(ctx context.Context, arg []UpsertOutcomeBatchParams) *UpsertOutcomeBatchBatchResults {
 	batch := &pgx.Batch{}
 	for _, a := range arg {

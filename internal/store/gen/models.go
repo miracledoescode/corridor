@@ -8,11 +8,28 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Alert struct {
+	ID           int64
+	Kind         string
+	EventID      pgtype.Int8
+	Payload      []byte
+	NetEdge      pgtype.Numeric
+	DispatchedAt pgtype.Timestamptz
+	CreatedAt    pgtype.Timestamptz
+}
+
 type Event struct {
 	ID             int64
 	CanonicalTitle string
 	Category       pgtype.Text
 	CreatedAt      pgtype.Timestamptz
+}
+
+type FxRate struct {
+	Time   pgtype.Timestamptz
+	Pair   string
+	Rate   pgtype.Numeric
+	Source string
 }
 
 type Market struct {
@@ -27,6 +44,19 @@ type Market struct {
 	Raw                []byte
 	FirstSeen          pgtype.Timestamptz
 	LastSeen           pgtype.Timestamptz
+	ResolvedOutcomeID  pgtype.Int8
+	ResolvedAt         pgtype.Timestamptz
+}
+
+type MarketMatch struct {
+	ID              int64
+	MarketA         int64
+	MarketB         int64
+	Confidence      string
+	ResolutionDiff  pgtype.Text
+	MatchedBy       pgtype.Text
+	ReviewedByHuman bool
+	CreatedAt       pgtype.Timestamptz
 }
 
 type Outcome struct {

@@ -52,7 +52,6 @@ var scopedSeries = []string{
 	"KXNBAPLAYOFF", // NBA playoff qualifier
 	"KXNBACOY",     // NBA coach of the year
 	"KXNFLPLAYOFF", // NFL playoff qualifier
-	"KXCLUBWC",     // Club World Cup
 	"KXEPLTOP4",    // EPL top 4
 
 	// Space / tech
@@ -123,18 +122,18 @@ type marketsPage struct {
 	Markets []json.RawMessage `json:"markets"`
 }
 
-// fetchSeriesPages walks GET /markets?status=open&series_ticker=<series>
+// fetchSeriesPages walks GET /markets?<filter>&series_ticker=<series>
 // with cursor pagination and hands every raw market element to fn.
 // It returns a non-nil error if the fetch fails; the caller must decide
 // whether to abort or continue to the next series.
-func (a *Adapter) fetchSeriesPages(ctx context.Context, series string, fn func(raw json.RawMessage, m kalshiMarket)) error {
+func (a *Adapter) fetchSeriesPages(ctx context.Context, filter, series string, fn func(raw json.RawMessage, m kalshiMarket)) error {
 	if series == "" {
 		return fmt.Errorf("series cannot be empty")
 	}
 	cursor := ""
 	for page := 0; page < maxPages; page++ {
-		u := fmt.Sprintf("%s/markets?limit=%d&status=open&series_ticker=%s",
-			a.baseURL, pageSize, url.QueryEscape(series))
+		u := fmt.Sprintf("%s/markets?limit=%d&%s&series_ticker=%s",
+			a.baseURL, pageSize, filter, url.QueryEscape(series))
 		if cursor != "" {
 			u += "&cursor=" + url.QueryEscape(cursor)
 		}
@@ -162,13 +161,13 @@ func (a *Adapter) fetchSeriesPages(ctx context.Context, series string, fn func(r
 // If scopedSeries is empty, it logs a warning and returns nil (no fetch).
 // If one series fails, it logs a warning and continues to the next series;
 // the final error is nil (series isolation).
-func (a *Adapter) fetchPages(ctx context.Context, fn func(raw json.RawMessage, m kalshiMarket)) error {
+func (a *Adapter) fetchPages(ctx context.Context, filter string, fn func(raw json.RawMessage, m kalshiMarket)) error {
 	if len(scopedSeries) == 0 {
 		a.log.Warn("scopedSeries is empty; refusing unfiltered sweep to prevent disk-full")
 		return nil
 	}
 	for _, series := range scopedSeries {
-		if err := a.fetchSeriesPages(ctx, series, fn); err != nil {
+		if err := a.fetchSeriesPages(ctx, filter, series, fn); err != nil {
 			a.log.Warn("series fetch failed, continuing to next series",
 				"series", series, "err", err)
 			// Do not abort; one series failing must not affect others.
@@ -183,7 +182,7 @@ func (a *Adapter) fetchPages(ctx context.Context, fn func(raw json.RawMessage, m
 // outcome ("yes"/"no" are stable per-market outcome ids).
 func (a *Adapter) FetchMarkets(ctx context.Context) ([]ingest.Market, error) {
 	var out []ingest.Market
-	err := a.fetchPages(ctx, func(raw json.RawMessage, m kalshiMarket) {
+	err := a.fetchPages(ctx, "status=open", func(raw json.RawMessage, m kalshiMarket) {
 		if m.Ticker == "" || !isOpenStatus(m.Status) {
 			return
 		}
@@ -227,7 +226,7 @@ func (a *Adapter) FetchQuotes(ctx context.Context, venueMarketIDs []string) ([]i
 
 	now := a.now().UTC().Truncate(time.Second)
 	var quotes []ingest.Quote
-	err := a.fetchPages(ctx, func(raw json.RawMessage, m kalshiMarket) {
+	err := a.fetchPages(ctx, "status=open", func(raw json.RawMessage, m kalshiMarket) {
 		if !want[m.Ticker] {
 			return
 		}

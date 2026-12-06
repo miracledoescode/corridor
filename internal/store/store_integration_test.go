@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"os"
 	"testing"
 	"time"
 
@@ -19,10 +18,7 @@ import (
 // Skipped when TEST_DB_URL is unset so `go test ./...` stays green
 // without infrastructure.
 func TestIdempotentIngest(t *testing.T) {
-	dbURL := os.Getenv("TEST_DB_URL")
-	if dbURL == "" {
-		t.Skip("TEST_DB_URL not set")
-	}
+	dbURL := testDBURL(t)
 
 	ctx := context.Background()
 	if err := Migrate(dbURL); err != nil {

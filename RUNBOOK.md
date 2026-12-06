@@ -45,14 +45,35 @@ corridord reads `DB_URL` from `.env`; `make verify` / `make backup` /
 different DB than the one corridord writes. Local/offline dev = bring your
 own Postgres and point `DB_URL` at it.
 
+### Space is managed without deleting quotes
+Quote history is never deleted (CLAUDE.md invariant 1). `QUOTE_RETENTION_DAYS`
+defaults to 36500, which makes the legacy prune job a no-op; never lower it.
+When the DB nears its size limit, fix it with dedupe, compaction of churned
+tables (e.g. `markets` TOAST), or a plan upgrade, each proposed and approved
+first. Never DELETE quotes, markets, matches or events to make room.
+
+### Read-only checks on prod: never a plain `SET`
+Both Supabase ports go through Supavisor, which hands the same server
+connection to the next client. A session-level `SET` (e.g.
+`SET default_transaction_read_only = on`) stays on that connection after
+psql exits, and corridord then gets it: every write fails with
+`cannot execute INSERT in a read-only transaction` (happened 2026-12-05,
+~45 min of lost quotes). Use a transaction-scoped form instead:
+
+    BEGIN READ ONLY; SELECT ...; COMMIT;
+
+or `SET LOCAL ...` inside BEGIN/COMMIT. If it happens again: run
+`SET default_transaction_read_only = off;` ~15 times through each port
+until `SHOW default_transaction_read_only` reads `off` every time.
+
 ### Quotes are price CHANGES, not fixed-interval samples (Phase 1.5)
 The quote write path dedups: a row is stored only when an outcome's
 **bid/ask/last** differ from its last stored quote (volume/liquidity do NOT
 trigger a write — they drift every cycle and would defeat dedup; the latest
 values ride along on whatever row a price change produces). This cut row
-growth ~5-20× to keep `quotes` under the Supabase free-tier cap; writing
-every ~10s sample would otherwise cross 500MB in days and flip the project
-read-only (ingestion writes fail — prime-directive nightmare).
+growth ~5-20×; writing every ~10s sample would cross the DB size limit in
+days and flip the project read-only (ingestion writes fail — prime-directive
+nightmare).
 
 Consequences anyone touching this must know:
 - **Point-in-time price = the most recent quote row at or before T**, carried
@@ -120,3 +141,17 @@ If a future change reintroduces `26000`, the cause is almost always a code
 path that bypassed this config (a new pool, a raw `pgxpool.New`, or a tool
 like goose opened without simple protocol). Do not "fix" it by switching to
 the session pooler or direct connection — keep simple protocol.
+
+## Running the DB integration tests locally
+The store tests (`internal/store/*_integration_test.go`) need `TEST_DB_URL`
+and refuse any non-local host (they migrate and DELETE). pgvector is not
+needed: load the sqlc schema instead of migration 001 and mark 001-003 applied.
+
+```powershell
+docker run -d --name corridor-testdb -e POSTGRES_USER=corridor -e POSTGRES_PASSWORD=test -e POSTGRES_DB=corridor -p 55432:5432 postgres:16
+Get-Content internal/store/schema.sql -Raw | docker exec -i corridor-testdb psql -q -U corridor -d corridor
+"INSERT INTO venues (slug,name) VALUES ('polymarket','Polymarket'),('kalshi','Kalshi'); CREATE TABLE goose_db_version (id serial primary key, version_id bigint not null, is_applied boolean not null, tstamp timestamp default now()); INSERT INTO goose_db_version (version_id,is_applied) VALUES (0,true),(1,true),(2,true),(3,true);" | docker exec -i corridor-testdb psql -q -U corridor -d corridor
+$env:TEST_DB_URL='postgres://corridor:test@localhost:55432/corridor?sslmode=disable'; go test ./... -count=1
+```
+If `schema.sql` already has columns from a newer migration, mark that
+migration applied too, or goose will try to add them again.

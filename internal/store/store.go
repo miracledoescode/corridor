@@ -228,6 +228,15 @@ func (s *Store) UpsertMarkets(ctx context.Context, venueSlug string, markets []i
 			return 0, fmt.Errorf("upsert outcomes batch: %w", err)
 		}
 	}
+	// Lifecycle: close this venue's markets that just passed close_time.
+	// Same transaction, so a failure retries with the rest of the cycle.
+	closed, err := qtx.CloseExpiredMarkets(ctx, venueID)
+	if err != nil {
+		return 0, fmt.Errorf("close expired markets: %w", err)
+	}
+	if closed > 0 {
+		s.log.Info("markets closed", "venue", venueSlug, "count", closed)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("commit markets: %w", err)
 	}
@@ -399,6 +408,32 @@ func quoteParams(venueSlug string, qt ingest.Quote) (gen.InsertQuoteParams, erro
 // ActiveMarketIDs implements ingest.Sink.
 func (s *Store) ActiveMarketIDs(ctx context.Context, venueSlug string) ([]string, error) {
 	return s.q.ActiveMarketIDs(ctx, venueSlug)
+}
+
+// PendingResolutionIDs implements ingest.Sink.
+func (s *Store) PendingResolutionIDs(ctx context.Context, venueSlug string) ([]string, error) {
+	return s.q.PendingResolutionIDs(ctx, venueSlug)
+}
+
+// RecordResolutions implements ingest.Sink: one UPDATE for the whole batch,
+// returning how many markets got a result. Results for markets we don't
+// hold, or winners that aren't one of our outcomes, are silently skipped.
+func (s *Store) RecordResolutions(ctx context.Context, venueSlug string, rs []ingest.Resolution) (int, error) {
+	if len(rs) == 0 {
+		return 0, nil
+	}
+	venueID, err := s.venueID(ctx, venueSlug)
+	if err != nil {
+		return 0, err
+	}
+	p := gen.RecordResolutionsParams{VenueID: venueID}
+	for _, r := range rs {
+		p.VenueMarketIds = append(p.VenueMarketIds, r.VenueMarketID)
+		p.VenueOutcomeIds = append(p.VenueOutcomeIds, r.VenueOutcomeID)
+		p.ResolvedAts = append(p.ResolvedAts, pgtype.Timestamptz{Time: r.ResolvedAt, Valid: true})
+	}
+	n, err := s.q.RecordResolutions(ctx, p)
+	return int(n), err
 }
 
 // DeleteQuotesOlderThan removes quote rows older than days and returns how

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -265,8 +266,12 @@ func TestScopedSeriesEmptyPreventsFetch(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	// temporarily clear the global scopedSeries
+	originalScopedSeries := scopedSeries
+	scopedSeries = []string{}
+	defer func() { scopedSeries = originalScopedSeries }()
+
 	a := newTestAdapter(t, srv.URL)
-	// scopedSeries is already empty by default
 
 	// FetchMarkets should return no error and no markets
 	markets, err := a.FetchMarkets(context.Background())
@@ -318,5 +323,58 @@ func TestScopedSeriesOneFailureDoesNotBlockOthers(t *testing.T) {
 	}
 	if callCount["GOOD-SERIES"] != 1 {
 		t.Errorf("GOOD-SERIES call count = %d, want 1", callCount["GOOD-SERIES"])
+	}
+}
+
+// FetchResolutions sweeps status=settled per scoped series and returns only
+// the requested tickers.
+func TestFetchResolutions(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/markets_settled_2026-12-05.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var series []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("status"); got != "settled" {
+			t.Errorf("status = %q, want settled", got)
+		}
+		if ts, _ := strconv.ParseInt(r.URL.Query().Get("min_close_ts"), 10, 64); time.Since(time.Unix(ts, 0)) < 6*24*time.Hour {
+			t.Errorf("min_close_ts = %q, want ~7 days ago", r.URL.Query().Get("min_close_ts"))
+		}
+		series = append(series, r.URL.Query().Get("series_ticker"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(fixture)
+	}))
+	defer srv.Close()
+
+	originalScoped := scopedSeries
+	scopedSeries = []string{"S1", "S2"}
+	defer func() { scopedSeries = originalScoped }()
+
+	a := newTestAdapter(t, srv.URL)
+	rs, err := a.FetchResolutions(context.Background(), []string{"KXF1RACE-QATA26-VER", "NOT-SETTLED"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series) != 2 {
+		t.Errorf("series swept = %v, want S1 and S2", series)
+	}
+	// Every settled ticker comes back once, pending or not: a market settled
+	// before its close_time is never pending yet (D17 early-settle fix).
+	got := map[string]string{}
+	for _, r := range rs {
+		if _, dup := got[r.VenueMarketID]; dup {
+			t.Errorf("duplicate resolution for %s", r.VenueMarketID)
+		}
+		got[r.VenueMarketID] = r.VenueOutcomeID
+	}
+	want := map[string]string{"KXF1RACE-QATA26-ANT": "yes", "KXF1RACE-QATA26-VER": "no", "KXBTCD-26DEC0419-T41099.99": "yes"}
+	if len(got) != len(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s = %q, want %q", id, got[id], w)
+		}
 	}
 }

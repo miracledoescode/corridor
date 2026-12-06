@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 )
 
 // Regression test for the day-one Kalshi outage: the default base URL
@@ -64,5 +65,59 @@ func TestEnvOverridesKalshiHost(t *testing.T) {
 	}
 	if cfg.kalshiBaseURL != "http://localhost:9101/kalshi" {
 		t.Errorf("override not honored: %q", cfg.kalshiBaseURL)
+	}
+}
+
+// The resolution loop stays off until enabled: its first pass is a bulk
+// UPDATE that needs approval (D19).
+func TestResolutionLoopOffByDefault(t *testing.T) {
+	t.Setenv("DB_URL", "postgres://example/corridor")
+	for env, want := range map[string]time.Duration{"": 0, "0": 0, "-5": 0, "600": 600 * time.Second} {
+		t.Setenv("RESOLUTION_POLL_INTERVAL_S", env)
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.resolveEvery != want {
+			t.Errorf("RESOLUTION_POLL_INTERVAL_S=%q → %v, want %v", env, cfg.resolveEvery, want)
+		}
+	}
+}
+
+// Parked features must stay off unless deliberately enabled, and quote
+// history must never be pruned by default (docs/PLAN.md, prime directive).
+func TestParkedFeatureAndRetentionDefaults(t *testing.T) {
+	tests := []struct {
+		name          string
+		env           map[string]string
+		wantSpread    bool
+		wantTelegram  bool
+		wantRetention int
+	}{
+		{"unset", map[string]string{}, false, false, 36500},
+		{"empty", map[string]string{"SPREAD_ENABLED": "", "TELEGRAM_ENABLED": "", "QUOTE_RETENTION_DAYS": ""}, false, false, 36500},
+		{"garbage", map[string]string{"SPREAD_ENABLED": "yes please", "TELEGRAM_ENABLED": "on", "QUOTE_RETENTION_DAYS": "-1"}, false, false, 36500},
+		{"enabled", map[string]string{"SPREAD_ENABLED": "true", "TELEGRAM_ENABLED": "1", "QUOTE_RETENTION_DAYS": "400"}, true, true, 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DB_URL", "postgres://example/corridor")
+			for _, k := range []string{"SPREAD_ENABLED", "TELEGRAM_ENABLED", "QUOTE_RETENTION_DAYS"} {
+				t.Setenv(k, tt.env[k])
+			}
+			cfg, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.spreadEnabled != tt.wantSpread {
+				t.Errorf("spreadEnabled = %v, want %v", cfg.spreadEnabled, tt.wantSpread)
+			}
+			if cfg.telegramEnabled != tt.wantTelegram {
+				t.Errorf("telegramEnabled = %v, want %v", cfg.telegramEnabled, tt.wantTelegram)
+			}
+			if cfg.quoteRetentionDays != tt.wantRetention {
+				t.Errorf("quoteRetentionDays = %d, want %d", cfg.quoteRetentionDays, tt.wantRetention)
+			}
+		})
 	}
 }

@@ -7,6 +7,8 @@ package gen
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const activeMarketIDs = `-- name: ActiveMarketIDs :many
@@ -39,6 +41,33 @@ func (q *Queries) ActiveMarketIDs(ctx context.Context, slug string) ([]string, e
 	return items, nil
 }
 
+const closeExpiredMarkets = `-- name: CloseExpiredMarkets :execrows
+UPDATE markets
+SET status = 'closed'
+WHERE venue_id = $1
+  AND status = 'active'
+  AND close_time <= now()
+  AND close_time > now() - interval '1 hour'
+`
+
+// Marks this venue's recently-expired markets closed (handoff item 3).
+// WHY in the metadata write: adapters only ever emit open markets, so
+// nothing else would ever move a market out of 'active'. Only status changes,
+// so raw's TOAST is reused (no churn).
+// WHY the 1-hour window: older expired rows (43,006 on 2026-12-05) are a bulk
+// UPDATE that needs approval (docs/sql/2026-12-05-close-expired-markets.sql);
+// a deploy must never run it implicitly. Measured on prod: a 7-day window
+// would have closed 1,488 backlog rows on the first pass, 1 hour closes 2.
+// ponytail: markets that expire during a >1h metadata outage stay 'active';
+// rerun that backfill SQL (idempotent) after such an outage.
+func (q *Queries) CloseExpiredMarkets(ctx context.Context, venueID int16) (int64, error) {
+	result, err := q.db.Exec(ctx, closeExpiredMarkets, venueID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getVenueIDBySlug = `-- name: GetVenueIDBySlug :one
 SELECT id FROM venues WHERE slug = $1
 `
@@ -48,4 +77,79 @@ func (q *Queries) GetVenueIDBySlug(ctx context.Context, slug string) (int16, err
 	var id int16
 	err := row.Scan(&id)
 	return id, err
+}
+
+const pendingResolutionIDs = `-- name: PendingResolutionIDs :many
+SELECT m.venue_market_id
+FROM markets m
+JOIN venues v ON v.id = m.venue_id
+WHERE v.slug = $1
+  AND m.resolved_at IS NULL
+  AND m.close_time <= now()
+  AND m.close_time > now() - interval '7 days'
+ORDER BY m.id
+`
+
+// Markets of this venue past close_time in the last 7 days with no recorded
+// result. WHY 7 days: quotes only go back to 2026-11-28, so older results
+// have nothing to score against yet; older ones are a gated backfill.
+// Early settles (D17): Kalshi's sweep returns every settled ticker, so those
+// get recorded anyway; Polymarket's still wait for close_time.
+func (q *Queries) PendingResolutionIDs(ctx context.Context, slug string) ([]string, error) {
+	rows, err := q.db.Query(ctx, pendingResolutionIDs, slug)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var venue_market_id string
+		if err := rows.Scan(&venue_market_id); err != nil {
+			return nil, err
+		}
+		items = append(items, venue_market_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordResolutions = `-- name: RecordResolutions :execrows
+UPDATE markets m
+SET resolved_outcome_id = o.id,
+    resolved_at         = r.resolved_at,
+    status              = 'closed'
+FROM (SELECT unnest($2::text[])         AS venue_market_id,
+             unnest($3::text[])        AS venue_outcome_id,
+             unnest($4::timestamptz[])      AS resolved_at) r
+JOIN outcomes o ON o.venue_outcome_id = r.venue_outcome_id
+WHERE m.venue_id = $1
+  AND m.venue_market_id = r.venue_market_id
+  AND o.market_id = m.id
+  AND m.resolved_at IS NULL
+`
+
+type RecordResolutionsParams struct {
+	VenueID         int16
+	VenueMarketIds  []string
+	VenueOutcomeIds []string
+	ResolvedAts     []pgtype.Timestamptz
+}
+
+// One statement for the whole batch (parallel arrays). WHY the join to
+// outcomes instead of a subquery: a winner we don't know as an outcome must
+// record nothing, not "resolved with no winner". Idempotent: rows that
+// already have resolved_at are left alone.
+func (q *Queries) RecordResolutions(ctx context.Context, arg RecordResolutionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordResolutions,
+		arg.VenueID,
+		arg.VenueMarketIds,
+		arg.VenueOutcomeIds,
+		arg.ResolvedAts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -26,6 +26,11 @@ type Sink interface {
 	// quote cycle so health can distinguish a stable-price venue (no new
 	// quotes, still healthy) from a dead one.
 	MarkVenuePolled(ctx context.Context, venueSlug string) error
+	// PendingResolutionIDs returns recently-closed markets with no result.
+	PendingResolutionIDs(ctx context.Context, venueSlug string) ([]string, error)
+	// RecordResolutions stores venue results idempotently and returns how
+	// many markets got one.
+	RecordResolutions(ctx context.Context, venueSlug string, rs []Resolution) (int, error)
 }
 
 // VenueStatus is the supervisor's in-memory view of one venue loop,
@@ -43,6 +48,9 @@ type VenueSpec struct {
 	Adapter    Adapter
 	MetaEvery  time.Duration // market metadata refresh (default 60s)
 	QuoteEvery time.Duration // top-of-book sweep (default 10s)
+	// ResolveEvery is the resolution sweep cadence; 0 disables it. Only
+	// used when the adapter implements Resolver.
+	ResolveEvery time.Duration
 }
 
 // Supervisor runs one goroutine per venue with panic recovery and
@@ -109,6 +117,17 @@ func (s *Supervisor) Run(ctx context.Context) {
 			defer wg.Done()
 			s.superviseTask(ctx, v, "meta", false, s.runMeta)
 		}(v)
+		// WHY a third loop and not part of meta: a resolution fetch failing
+		// (or slow) must only restart itself, never delay market metadata.
+		if r, ok := v.Adapter.(Resolver); ok && v.ResolveEvery > 0 {
+			wg.Add(1)
+			go func(v VenueSpec) {
+				defer wg.Done()
+				s.superviseTask(ctx, v, "resolve", false, func(ctx context.Context, v VenueSpec, log *slog.Logger) error {
+					return s.runResolve(ctx, v, r, log)
+				})
+			}(v)
+		}
 	}
 	wg.Wait()
 }
@@ -229,6 +248,48 @@ func (s *Supervisor) runQuotes(ctx context.Context, v VenueSpec, log *slog.Logge
 	}
 
 	t := time.NewTicker(v.QuoteEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			if err := sweep(); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// runResolve records venue results for recently-closed markets on
+// ResolveEvery. Skips the venue entirely when nothing is pending.
+func (s *Supervisor) runResolve(ctx context.Context, v VenueSpec, r Resolver, log *slog.Logger) (err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("panic: %v\n%s", rec, debug.Stack())
+		}
+	}()
+	slug := v.Adapter.Slug()
+	sweep := func() error {
+		ids, err := s.sink.PendingResolutionIDs(ctx, slug)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		rs, err := r.FetchResolutions(ctx, ids)
+		if err != nil {
+			return fmt.Errorf("fetch resolutions: %w", err)
+		}
+		n, err := s.sink.RecordResolutions(ctx, slug, rs)
+		if err != nil {
+			return fmt.Errorf("record resolutions: %w", err)
+		}
+		log.Info("resolutions recorded", "pending", len(ids), "fetched", len(rs), "recorded", n)
+		return nil
+	}
+	if err := sweep(); err != nil {
+		return err
+	}
+	t := time.NewTicker(v.ResolveEvery)
 	defer t.Stop()
 	for {
 		select {
