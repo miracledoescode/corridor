@@ -233,3 +233,12 @@ not today.
   since, quote loops polling normally. Rule added to RUNBOOK.md.
 - Noticed, not investigated: no quotes at all 01:00–06:59 UTC today, before
   this session started (PC asleep? old container?).
+
+## 2026-12-06 — claude-code — wrap-up: Corridor paused
+- Did: saved Miracle's wrap-up instruction as docs/handoff-wrapup.md.
+- Decisions (requested as D12–D14; those ids are already used above, so
+  numbered after D20 to keep the log unambiguous):
+  - D21 (asked as D12) Prediction markets dropped; Corridor is paused, not archived.
+  - D22 (asked as D13) Agent plan Phases 2–5 (docs/PLAN.md) cancelled.
+  - D23 (asked as D14) Repo stays public; README becomes a case study.
+- Next / blocked: secrets scan of full history, then merge into main.
