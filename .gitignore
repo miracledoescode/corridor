@@ -4,6 +4,8 @@
 # Build artifacts
 /bin/
 /backups/
+# WHY: pg_dump files hold full prod data; never commit one, wherever it lands.
+*.dump
 # WHY the leading slash: a bare "corridord" also matches cmd/corridord/,
 # which silently kept the entire main package out of git — the fix(kalshi)
 # config change never shipped because of it. Anchored = binary only.
