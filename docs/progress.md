@@ -265,3 +265,12 @@ not today.
   handoff-wrapup.md kept live. Current phase = Paused.
 - Item 5: README rewritten; "How it was built" is a draft for Miracle.
 - Item 6: *.dump ignored. Stray-file deletions and item 7 await Miracle.
+
+## 2026-12-06 — claude-code — wrap-up item 7: backup FAILED, corridord left running
+- `make backup` via session pooler :5432 failed twice mid-COPY of markets
+  (454 MB of the 510 MB DB): "SSL connection has been closed unexpectedly",
+  after ~8 min and then ~4 min (second try had TCP keepalives). The direct
+  host is IPv6-only and unreachable from this network (a phone hotspot).
+- Two incomplete dumps left in backups/ (not deleted, not valid).
+- After each try: 0 corridord ERROR/WARN, pooler search_path and
+  read_only clean on both ports. `make down` NOT run: no verified backup.
