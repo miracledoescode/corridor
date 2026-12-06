@@ -242,3 +242,14 @@ not today.
   - D22 (asked as D13) Agent plan Phases 2–5 (docs/PLAN.md) cancelled.
   - D23 (asked as D14) Repo stays public; README becomes a case study.
 - Next / blocked: secrets scan of full history, then merge into main.
+
+## 2026-12-06 — claude-code — wrap-up item 4: live DB numbers
+- Check: one `BEGIN READ ONLY; …; COMMIT;` through DB_URL (pooler :6543),
+  as of 2026-12-06 08:12:02 UTC; `SHOW default_transaction_read_only` → off after.
+  - markets: kalshi 639, polymarket 45,581, total 46,220; outcomes 92,440
+  - resolutions: kalshi 22, polymarket 1,615, total 1,637
+  - quote rows: 111,589, first 2026-11-28 21:07:18 UTC, last 2026-12-06 08:11:53 UTC
+  - market_matches: EXACT 124 (all 124 human-reviewed), CHECK_TERMS 3 (1 reviewed)
+  - markets first_seen from 2026-06-17 02:16 UTC; DB size 510 MB
+- Note: quotes start 2026-11-28 because the old 7-day retention prune
+  deleted earlier history before D8 set it to 36500 days.
