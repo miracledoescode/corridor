@@ -253,3 +253,15 @@ not today.
   - markets first_seen from 2026-06-17 02:16 UTC; DB size 510 MB
 - Note: quotes start 2026-11-28 because the old 7-day retention prune
   deleted earlier history before D8 set it to 36500 days.
+
+## 2026-12-06 — claude-code — wrap-up items 1–6 done, 7 waiting
+- Item 1: grep of all 98 commits (all refs) for keys, tokens, private keys,
+  DB/Redis URLs with passwords, .env files → no secrets; only local test
+  creds, placeholders and a test fixture token. No scanner installed.
+- Item 2: development (already containing phase1-resolutions) merged into
+  main, --no-ff (beb1755). Go tests green incl. DB integration (0 skips).
+  No branches deleted.
+- Item 3: PLAN.md, handoff-phase0-1.md, sprints/ archived with banners;
+  handoff-wrapup.md kept live. Current phase = Paused.
+- Item 5: README rewritten; "How it was built" is a draft for Miracle.
+- Item 6: *.dump ignored. Stray-file deletions and item 7 await Miracle.
