@@ -85,7 +85,7 @@ func TestResolutionLoopOffByDefault(t *testing.T) {
 }
 
 // Parked features must stay off unless deliberately enabled, and quote
-// history must never be pruned by default (docs/PLAN.md, prime directive).
+// history must never be pruned by default (docs/archive/PLAN.md, prime directive).
 func TestParkedFeatureAndRetentionDefaults(t *testing.T) {
 	tests := []struct {
 		name          string

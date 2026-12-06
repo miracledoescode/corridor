@@ -1,3 +1,5 @@
+> **Superseded: paused 2026-12-05.** Corridor is paused (see docs/progress.md D21–D23 and README.md). Kept for history; do not act on this plan.
+
 # Corridor — Plan
 
 _Last updated: 2026-12-05. This supersedes `docs/sprints/sprint-01.md` (to be rewritten

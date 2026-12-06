@@ -1,3 +1,5 @@
+> **Superseded: paused 2026-12-05.** Corridor is paused (see docs/progress.md D21–D23 and README.md). Kept for history; do not act on this plan.
+
 > **SUPERSEDED 2026-12-05** by docs/PLAN.md and docs/handoff-phase0-1.md. Kept for history.
 
 # Sprint 01 — Data layer you can trust, first forecasts

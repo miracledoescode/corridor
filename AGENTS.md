@@ -4,16 +4,20 @@
 Corridor is my own prediction-market agent: a data layer that captures every
 market and quote across Polymarket and Kalshi, plus a forecasting agent that is
 scored against the market. Build it for myself; IF it proves an edge, use it to
-make money. Paper only until the money gate in docs/PLAN.md passes.
+make money. Paper only until the money gate in docs/archive/PLAN.md passes.
+
+## Current phase
+Paused, no new features. (Dec 2026: prediction markets dropped, see
+docs/progress.md D21–D23.) Maintenance and docs only.
 
 ## Where things live
-- **Plan (goal, phases, decisions):** docs/PLAN.md
-- **Current handoff:** docs/handoff-phase0-1.md
+- **Plan (archived, cancelled after Phase 1):** docs/archive/PLAN.md
+- **Current handoff:** docs/handoff-wrapup.md (earlier: docs/archive/handoff-phase0-1.md)
 - **Progress log (append-only):** docs/progress.md
 - **Ops / connection rules:** RUNBOOK.md (read before touching DB or connection code)
 - Go daemon: cmd/corridord, internal/{ingest,store,api,cache}
 - Parked (do not build or extend): internal/spread, internal/notify, web/
-- Python matcher: match/ (uv). Agent (Phase 3, not yet): agent/ (uv)
+- Python matcher: match/ (uv). Agent: cancelled (D22), never built
 - Archive: docs/archive/
 
 ## Stack and commands
@@ -33,7 +37,7 @@ make money. Paper only until the money gate in docs/PLAN.md passes.
 4. Idempotent upserts; re-runs never duplicate.
 5. NUMERIC for prices and probabilities. Never float in storage.
 6. PAPER ONLY: no code that places orders, signs transactions or moves money
-   until docs/PLAN.md Phase 4's gate passes and I approve Phase 5.
+   until docs/archive/PLAN.md Phase 4's gate passes and I approve Phase 5.
 7. Crypto price markets match by the structured parser (asset, strike,
    comparator, deadline, price source). EXACT only when every field agrees;
    embedding similarity alone never produces EXACT.

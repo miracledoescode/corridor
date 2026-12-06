@@ -1,3 +1,5 @@
+> **Superseded: paused 2026-12-05.** Corridor is paused (see docs/progress.md D21–D23 and README.md). Kept for history; do not act on this plan.
+
 # Handoff — Phase 0 (re-point) + Phase 1 (trustworthy data)
 
 _Written 2026-12-05 from claude.ai planning. Scope ends at Phase 1: stop for

@@ -28,7 +28,7 @@ type config struct {
 
 	userAgentContact string
 
-	// Parked features (docs/PLAN.md): off unless explicitly enabled.
+	// Parked features (docs/archive/PLAN.md): off unless explicitly enabled.
 	spreadEnabled   bool
 	telegramEnabled bool
 
