@@ -274,3 +274,15 @@ not today.
 - Two incomplete dumps left in backups/ (not deleted, not valid).
 - After each try: 0 corridord ERROR/WARN, pooler search_path and
   read_only clean on both ports. `make down` NOT run: no verified backup.
+
+## 2026-12-07 — claude-code — wrap-up item 7: retry blocked, project paused
+- Third `make backup` failed at connect: pooler says "tenant/user ... not
+  found". Supabase MCP list_projects (read-only): project `corridor` status
+  INACTIVE (paused), not deleted.
+- Docker: corridor-corridord-1 and corridor-redis-1 no longer exist (removed,
+  not just stopped); corridor-testdb exited ~37h ago. Not done by
+  claude-code in this session; ingestion is already down.
+- No verified backup exists yet. backups/ holds 3 unusable files (two
+  partial, one 0-byte). Nothing deleted.
+- Next: Miracle restores the project (or downloads Supabase's own backup),
+  then back up and verify; then pause again.
