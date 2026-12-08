@@ -158,7 +158,6 @@ RUNBOOK.md            ops rules and incident write-ups
 
 ## How it was built
 
-<!-- DRAFT: wording pending Miracle's approval -->
 I built Corridor solo, from June to December 2026, while learning Go and Postgres operations. I used AI coding assistants heavily: Claude for planning and Claude Code for much of the implementation and review. I set the goals, made the design and production calls, approved every change to the live database, and reviewed the code. Every non-obvious decision has a "WHY" in the commit message or code comment, and every decision is logged in [`docs/progress.md`](./docs/progress.md), including the mistakes.
 
 ---
