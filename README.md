@@ -151,6 +151,7 @@ internal/notify/      Telegram alerts (parked, off by default)
 migrations/           goose SQL, embedded into the binary
 match/                Python matcher: embed, pair_llm, resolution_diff, review_queue
 docs/                 progress log (decisions D1–D23), resolution notes, archive/
+.github/              CI (gofmt, vet, race tests, Postgres integration, pytest)
 RUNBOOK.md            ops rules and incident write-ups
 ```
 

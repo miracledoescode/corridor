@@ -43,9 +43,9 @@ func NewDispatcher(store AlertStore, bot *Bot, log *slog.Logger, every time.Dura
 
 // Run polls for undispatched alerts on the configured interval.
 // For each alert:
-//   1. Mark dispatched_at = now() FIRST (before sending)
-//   2. Send to pro users (instant, undelayed)
-//   3. Queue for free channel (delayed, watermarked)
+//  1. Mark dispatched_at = now() FIRST (before sending)
+//  2. Send to pro users (instant, undelayed)
+//  3. Queue for free channel (delayed, watermarked)
 //
 // WHY mark before send: if sending fails, we lose one alert rather than
 // double-sending on retry. Missing one alert is acceptable; spamming

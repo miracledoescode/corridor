@@ -13,9 +13,9 @@ import (
 // Bot is a minimal Telegram bot client using the Bot API over HTTP.
 type Bot struct {
 	token      string
-	channelID  string // public channel for free-tier broadcasts
+	channelID  string   // public channel for free-tier broadcasts
 	proChatIDs []string // whitelisted chat IDs for instant pro alerts
-	apiBase    string // https://api.telegram.org/bot<token>
+	apiBase    string   // https://api.telegram.org/bot<token>
 	client     *http.Client
 	log        *slog.Logger
 }

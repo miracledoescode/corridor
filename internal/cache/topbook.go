@@ -82,13 +82,13 @@ func (t *TopBook) MGet(ctx context.Context, keys []string) map[string]Entry {
 	if len(keys) == 0 {
 		return nil
 	}
-	
+
 	vals, err := t.rdb.MGet(ctx, keys...).Result()
 	if err != nil {
 		t.log.Warn("topbook mget failed", "err", err)
 		return nil
 	}
-	
+
 	res := make(map[string]Entry)
 	for i, v := range vals {
 		if v == nil {

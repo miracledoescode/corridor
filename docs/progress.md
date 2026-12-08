@@ -286,3 +286,21 @@ not today.
   partial, one 0-byte). Nothing deleted.
 - Next: Miracle restores the project (or downloads Supabase's own backup),
   then back up and verify; then pause again.
+
+## 2026-12-08 — claude-code — closing up shop: one history, all branches equal
+- Miracle: "leave everything", stop the backup, make every branch the same.
+  Backup NOT taken; Supabase project stays paused (INACTIVE).
+- Found: origin/main had 16 Sept commits (PRs #16, #17) never merged into
+  local main. Merged origin/claude/repo-review-saas-potential-nrp2j1
+  (= origin/main + 1 docs commit) into main.
+  - Taken from remote: CI workflow, CONTRIBUTING, SECURITY, issue/PR
+    templates, matcher fixes + tests (index.py, k-NN search, pooler-safe
+    resolution_diff, GROQ_MODEL), kalshi gofmt.
+  - Kept local: spread/ and notify/ (parked behind off-by-default flags,
+    invariant 10), corridord wiring, README, .env.example.
+  - Dropped remote migrations 005/006: prod is at goose version 4 and
+    migrations are embedded, so they would auto-apply on the next boot.
+  - gofmt fixed in 5 files so CI's first run passes.
+- Check: gofmt (LF blobs) clean; go vet + build ok; go test ./... with
+  TEST_DB_URL all ok; match `uv run pytest` 18 passed.
+- Local branches development, phase1-resolutions, staging fast-forwarded to main.

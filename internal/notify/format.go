@@ -40,9 +40,10 @@ type AlertPayload struct {
 //
 // Example output:
 // 🔀 <b>ARB: Will BTC hit $100K by Dec 2026?</b>
-//    Polymarket YES  @<code>0.42</code>  │  Kalshi NO  @<code>0.55</code>
-//    Net edge: 3.0%  │  Size: ~$2,400
-//    <i>corridor.app • 14:32 UTC</i>
+//
+//	Polymarket YES  @<code>0.42</code>  │  Kalshi NO  @<code>0.55</code>
+//	Net edge: 3.0%  │  Size: ~$2,400
+//	<i>corridor.app • 14:32 UTC</i>
 func FormatAlert(a Alert) string {
 	var sb strings.Builder
 

@@ -245,4 +245,3 @@ func (s *Store) VenueFeeModel(ctx context.Context, venueSlug string) (spread.Fee
 	}
 	return spread.ParseFeeModel(raw)
 }
-
